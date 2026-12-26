@@ -29,8 +29,8 @@ public class LightingShaderRegressionTest {
 	public void testReferenceThinSheetTransmissionIsBoundedAndSmooth() {
 		assertEquals(0.0, referenceTransmission(0.0, 1.0, 1.0), 1e-9);
 		assertEquals(0.0, referenceTransmission(-0.0, 1.0, 1.0), 1e-9);
-		assertEquals(0.0, referenceTransmission(-0.35, 1.0, 1.0), 1e-9);
-		assertEquals(0.75, referenceTransmission(-0.35, 1.0, 1.0), 1e-9);
+		assertEquals(0.75, referenceTransmission(-0.175, 1.0, 1.0), 1e-9);
+		assertEquals(1.0, referenceTransmission(-0.35, 1.0, 1.0), 1e-9);
 		assertEquals(1.0, referenceTransmission(-1.0, 2.0, 2.0), 1e-9);
 
 		double previous = 0.0;
