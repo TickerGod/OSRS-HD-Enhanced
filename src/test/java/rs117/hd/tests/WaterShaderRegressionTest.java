@@ -96,6 +96,32 @@ public class WaterShaderRegressionTest {
 	}
 
 	@Test
+	public void testWaterReflectionUsesSchlickFresnelCurve() throws IOException {
+		String shader;
+		try (InputStream input = getClass().getResourceAsStream("/rs117/hd/utils/water.glsl")) {
+			assertTrue("water shader resource must be present", input != null);
+			shader = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+		}
+
+		assertTrue(shader.contains("float schlickReflection = fresnel * fresnel * fresnel * fresnel * fresnel;"));
+		assertTrue(shader.contains("mix(baseOpacity, 1.0, schlickReflection * 1.2)"));
+		assertFalse(shader.contains("mix(baseOpacity, 1.0, fresnel * 1.2)"));
+	}
+
+	@Test
+	public void testCausticsFadeSmoothlyWithNonNegativeWaterDepth() throws IOException {
+		String shader;
+		try (InputStream input = getClass().getResourceAsStream("/rs117/hd/utils/water.glsl")) {
+			assertTrue("water shader resource must be present", input != null);
+			shader = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+		}
+
+		assertTrue(shader.contains("float boundedDepth = max(depth, 0.0);"));
+		assertTrue(shader.contains("float depthMultiplier = 1.0 - smoothstep(0.0, maxCausticsDepth, boundedDepth);"));
+		assertFalse(shader.contains("1.0 - depth / maxCausticsDepth"));
+	}
+
+	@Test
 	public void testFresnelUsesConfiguredWaterTypeOpacity() throws IOException {
 		String shader;
 		try (InputStream input = getClass().getResourceAsStream("/rs117/hd/utils/water.glsl")) {

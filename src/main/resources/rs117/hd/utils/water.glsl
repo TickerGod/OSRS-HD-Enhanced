@@ -145,7 +145,8 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
     // shallow, swamp, and other configured water surfaces distinct at head-on angles.
     float baseOpacity = clamp(waterType.baseOpacity, 0.0, 1.0);
     float fresnel = 1.0 - clamp(viewDotNormals, 0.0, 1.0);
-    float finalFresnel = clamp(mix(baseOpacity, 1.0, fresnel * 1.2), 0.0, 1.0);
+    float schlickReflection = fresnel * fresnel * fresnel * fresnel * fresnel;
+    float finalFresnel = clamp(mix(baseOpacity, 1.0, schlickReflection * 1.2), 0.0, 1.0);
     vec3 surfaceColor = vec3(0);
     #if DAYLIGHT_CYCLE && WATER_SPECULAR_REFLECTIONS
     vec3 celestialReflection = vec3(0);
@@ -340,11 +341,12 @@ void sampleUnderwater(inout vec3 outputColor, WaterType waterType, float depth, 
     float midColorLevel = 150;
     float surfaceLevel = IN.position.y - depth; // e.g. -1600
 
-    if (depth < midColorLevel) {
-        float shallowDepthBlend = smoothstep(0.0, midColorLevel, max(depth, 0.0));
+    float boundedDepth = max(depth, 0.0);
+    if (boundedDepth < midColorLevel) {
+        float shallowDepthBlend = smoothstep(0.0, midColorLevel, boundedDepth);
         outputColor *= mix(vec3(1), waterType.depthColor, shallowDepthBlend);
-    } else if (depth < lowestColorLevel) {
-        float deepDepthBlend = smoothstep(midColorLevel, lowestColorLevel, depth);
+    } else if (boundedDepth < lowestColorLevel) {
+        float deepDepthBlend = smoothstep(midColorLevel, lowestColorLevel, boundedDepth);
         outputColor *= mix(waterType.depthColor, vec3(0), deepDepthBlend);
     } else {
         outputColor = vec3(0);
@@ -356,8 +358,7 @@ void sampleUnderwater(inout vec3 outputColor, WaterType waterType, float depth, 
 
         vec2 causticsUv = worldUvs(scale);
 
-        float depthMultiplier = clamp(1.0 - depth / maxCausticsDepth, 0.0, 1.0);
-        depthMultiplier *= depthMultiplier;
+        float depthMultiplier = 1.0 - smoothstep(0.0, maxCausticsDepth, boundedDepth);
 
         causticsUv *= .75;
 
