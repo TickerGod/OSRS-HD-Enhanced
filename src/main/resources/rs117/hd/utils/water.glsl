@@ -134,8 +134,9 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
     vec3 underglowOut = uboGlobal.underglowColor * max(normals.y, 0) * uboGlobal.underglowStrength;
 
 
-    // fresnel reflection
-    float baseOpacity = 0.4;
+    // Fresnel reflection starts from the water type's authored opacity, keeping
+    // shallow, swamp, and other configured water surfaces distinct at head-on angles.
+    float baseOpacity = clamp(waterType.baseOpacity, 0.0, 1.0);
     float fresnel = 1.0 - clamp(viewDotNormals, 0.0, 1.0);
     float finalFresnel = clamp(mix(baseOpacity, 1.0, fresnel * 1.2), 0.0, 1.0);
     vec3 surfaceColor = vec3(0);
