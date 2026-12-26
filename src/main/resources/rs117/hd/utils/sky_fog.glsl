@@ -18,8 +18,10 @@ float skyFogTransmittance(float upAmount) {
     // path approximation has a smooth, flat slope at the horizon and stays positive.
     float elevation = max(upAmount - uboSky.fogHorizonHeight, 0.0) / 0.16;
     float pathLength = 1.0 / (1.0 + elevation * elevation);
-    float daytimeTransmittance = exp(-uboSky.fogDensity * pathLength);
-    return uboSky.visibility * mix(1.0, daytimeTransmittance, skyFogDaylightFactor());
+    float fogDensity = max(uboSky.fogDensity, 0.0);
+    float visibility = clamp(uboSky.visibility, 0.0, 1.0);
+    float daytimeTransmittance = exp(-fogDensity * pathLength);
+    return clamp(visibility * mix(1.0, daytimeTransmittance, skyFogDaylightFactor()), 0.0, 1.0);
 }
 
 // Forward lobe of Henyey-Greenstein scattering, normalized to one on-axis.
