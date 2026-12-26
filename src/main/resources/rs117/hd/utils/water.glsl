@@ -116,6 +116,13 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
     calculateLighting(IN.position, normals, viewDir, fTexBlend, vSpecularGloss, vSpecularStrength,
         0.0, pointLightsOut, pointLightsSpecularOut);
 
+    // Apply a restrained Schlick-style view-angle response to direct water highlights.
+    // Face-on highlights remain present; grazing angles retain stronger reflections.
+    float waterViewFresnel = pow(1.0 - clamp(abs(viewDotNormals), 0.0, 1.0), 5.0);
+    float waterSpecularViewFactor = mix(0.65, 1.0, waterViewFresnel);
+    lightSpecularOut *= waterSpecularViewFactor;
+    pointLightsSpecularOut *= waterSpecularViewFactor;
+
     // sky light
     vec3 skyLightColor = uboGlobal.fogColor;
     float skyLightStrength = 0.5;
