@@ -237,7 +237,7 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
     float shoreLineMask = 1 - dot(fTexBlend, (fAlphaBiasHsl & 127) / 127.f);
     // Bound the shoreline mask before the cubic curve so malformed or edge-case
     // blend weights cannot feed a negative base into pow().
-    float foamAmount = clamp(shoreLineMask, 0.0, 0.8);
+    float foamAmount = smoothstep(0.0, 0.8, clamp(shoreLineMask, 0.0, 0.8)) * 0.8;
     foamAmount = clamp(pow(1.0 - ((1.0 - foamAmount) / 0.7), 3), 0.0, 1.0) * waterType.hasFoam;
     float opacityFresnel = max(finalFresnel, 1.0 - dot(viewDir, vec3(0, -1, 0)));
 

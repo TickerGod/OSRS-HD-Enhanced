@@ -17,8 +17,20 @@ public class WaterShaderRegressionTest {
 			shader = new String(input.readAllBytes(), StandardCharsets.UTF_8);
 		}
 
-		assertTrue(shader.contains("float foamAmount = clamp(shoreLineMask, 0.0, 0.8);"));
+		assertTrue(shader.contains("float foamAmount = smoothstep(0.0, 0.8, clamp(shoreLineMask, 0.0, 0.8)) * 0.8;"));
 		assertFalse(shader.contains("float foamAmount = min(shoreLineMask, 0.8);"));
+	}
+
+	@Test
+	public void testShorelineFoamHasSmoothBoundedEdgeResponse() throws IOException {
+		String shader;
+		try (InputStream input = getClass().getResourceAsStream("/rs117/hd/utils/water.glsl")) {
+			assertTrue("water shader resource must be present", input != null);
+			shader = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+		}
+
+		assertTrue(shader.contains("smoothstep(0.0, 0.8, clamp(shoreLineMask, 0.0, 0.8)) * 0.8"));
+		assertFalse(shader.contains("float foamAmount = clamp(shoreLineMask, 0.0, 0.8);"));
 	}
 
 	@Test
