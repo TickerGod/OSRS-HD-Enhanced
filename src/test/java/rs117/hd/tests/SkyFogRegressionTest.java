@@ -18,7 +18,8 @@ public class SkyFogRegressionTest {
 		}
 
 		assertTrue(shader.contains("float boundedTransmittance = clamp(transmittance, 0.0, 1.0);"));
-		assertTrue(shader.contains("float twilightSunVisibility = skyFogDaylightFactor();"));
+		assertTrue("Twilight visibility must remain clamped", shader.contains("float twilightSunVisibility = clamp(skyFogDaylightFactor(), 0.0, 1.0);"));
+		assertFalse("Twilight visibility must not bypass the clamp", shader.contains("float twilightSunVisibility = skyFogDaylightFactor();"));
 		assertTrue(shader.contains("twilightSunVisibility * 0.08"));
 		assertTrue(shader.contains("return glow * (1.0 - boundedTransmittance) * sqrt(boundedTransmittance);"));
 		assertFalse(shader.contains("return glow * (1.0 - transmittance) * sqrt(transmittance);"));
