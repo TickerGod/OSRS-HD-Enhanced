@@ -7,9 +7,13 @@
 #include <utils/specular.glsl>
 
 float thinSheetTransmission(float incidence, float viewTowardLight, float subsurface) {
-    if (subsurface <= 0.0 || incidence >= 0.0)
+    if (subsurface <= 0.0)
         return 0.0;
-    return -incidence * subsurface * 1.5 * max(viewTowardLight, 0.0);
+    // Fade back-light transmission smoothly near the terminator to avoid hard lighting bands.
+    float backlight = smoothstep(0.0, 0.35, -incidence);
+    float viewFactor = clamp(viewTowardLight, 0.0, 1.0);
+    float materialTransmission = clamp(subsurface, 0.0, 1.0);
+    return clamp(backlight * materialTransmission * 1.5 * viewFactor, 0.0, 1.0);
 }
 
 #if DYNAMIC_LIGHTS

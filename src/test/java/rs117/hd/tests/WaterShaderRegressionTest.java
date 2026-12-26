@@ -103,11 +103,17 @@ public class WaterShaderRegressionTest {
 			shader = new String(input.readAllBytes(), StandardCharsets.UTF_8);
 		}
 
-		assertTrue(shader.contains("float causticsLight = max(lightDotNormals, 0.0);"));
+		assertTrue(shader.contains("float causticsLight = smoothstep(0.02, 0.35, max(lightDotNormals, 0.0));"));
 		assertTrue(shader.contains("depthMultiplier * causticsLight * uboGlobal.lightStrength"));
 		assertFalse(shader.contains("depthMultiplier * lightDotNormals * uboGlobal.lightStrength"));
-		assertEquals(0.0, Math.max(-0.5, 0.0), 1e-9);
-		assertEquals(0.25, Math.max(0.25, 0.0), 1e-9);
+		assertEquals(0.0, referenceCausticsLight(-0.5), 1e-9);
+		assertEquals(0.0, referenceCausticsLight(0.02), 1e-9);
+		assertEquals(0.5, referenceCausticsLight(0.185), 1e-9);
+		assertEquals(1.0, referenceCausticsLight(0.35), 1e-9);
+	}
+
+	private static double referenceCausticsLight(double lightDotNormals) {
+		return referenceSmoothstep(0.02, 0.35, Math.max(lightDotNormals, 0.0));
 	}
 
 	private static double referenceSmoothstep(double edge0, double edge1, double value) {

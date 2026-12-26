@@ -372,7 +372,7 @@ void sampleUnderwater(inout vec3 outputColor, WaterType waterType, float depth, 
         vec3 caustics = sampleCaustics(flow1, flow2, .005);
 
         vec3 causticsColor = uboGlobal.underwaterCausticsColor * uboGlobal.underwaterCausticsStrength;
-        float causticsLight = max(lightDotNormals, 0.0);
+        float causticsLight = smoothstep(0.02, 0.35, max(lightDotNormals, 0.0));
         outputColor.rgb *= 1 + caustics * causticsColor * depthMultiplier * causticsLight * uboGlobal.lightStrength;
     }
 }
