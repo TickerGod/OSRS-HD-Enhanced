@@ -75,7 +75,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          JAR="build/libs/OSRS-HD-Enhanced-1.6.0-prototype.jar"
+          JAR="$(find build/libs -maxdepth 1 -type f -name '*-prototype.jar' -print -quit)"
+          test -n "$JAR"
           test -s "$JAR"
           jar tf "$JAR" > /tmp/osrs-hd-prototype-contents.txt
           grep -qx 'rs117/hd/HdPlugin.class' /tmp/osrs-hd-prototype-contents.txt
@@ -86,7 +87,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: osrs-hd-enhanced-plugin
-          path: build/libs/OSRS-HD-Enhanced-1.6.0.jar
+          path: |
+            build/libs/*.jar
+            !build/libs/*-prototype.jar
           if-no-files-found: error
           retention-days: 7
 
@@ -94,6 +97,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: osrs-hd-enhanced-prototype
-          path: build/libs/OSRS-HD-Enhanced-1.6.0-prototype.jar
+          path: build/libs/*-prototype.jar
           if-no-files-found: error
           retention-days: 7
