@@ -340,6 +340,7 @@ void main() {
         }
 
         outputColor = mix(underlayColor, overlayColor, overlayMix);
+        vec3 surfaceBlend = isTerrain ? terrainSurfaceWeights(underlayBlend, overlayBlend, overlayMix) : materialBlend;
 
         // normals
         vec3 normals;
@@ -353,7 +354,7 @@ void main() {
             } else {
                 vec3 n2 = sampleNormalMap(material2, uv2, TBN);
                 vec3 n3 = sampleNormalMap(material3, uv3, TBN);
-                normals = normalizeOrFallback(n1 * materialBlend.x + n2 * materialBlend.y + n3 * materialBlend.z, N);
+                normals = normalizeOrFallback(n1 * surfaceBlend.x + n2 * surfaceBlend.y + n3 * surfaceBlend.z, N);
             }
         }
 
@@ -401,7 +402,7 @@ void main() {
                 clamp((1 - baseColor3.a) * 2, 0, 1)
             );
         }
-        float combinedSpecularStrength = dot(vSpecularStrength, materialBlend);
+        float combinedSpecularStrength = dot(vSpecularStrength, surfaceBlend);
 
 
         // calculate lighting
@@ -413,10 +414,10 @@ void main() {
             texture(textureArray, vec3(uv1, material1.ambientOcclusionMap)).r;
         if (!identicalMaterials) {
             aoFactor =
-                materialBlend.x * aoFactor +
-                materialBlend.y * (material2.ambientOcclusionMap == -1 ? 1 :
+                surfaceBlend.x * aoFactor +
+                surfaceBlend.y * (material2.ambientOcclusionMap == -1 ? 1 :
                     texture(textureArray, vec3(uv2, material2.ambientOcclusionMap)).r) +
-                materialBlend.z * (material3.ambientOcclusionMap == -1 ? 1 :
+                surfaceBlend.z * (material3.ambientOcclusionMap == -1 ? 1 :
                     texture(textureArray, vec3(uv3, material3.ambientOcclusionMap)).r);
         }
         ambientLightOut *= clamp(aoFactor, 0.0, 1.0);
@@ -450,13 +451,15 @@ void main() {
 
         // directional light specular
         vec3 lightReflectDir = reflect(-uboGlobal.lightDir, normals);
-        vec3 lightSpecularOut = lightColor * specular(materialBlend, viewDir, lightReflectDir, vSpecularGloss, vSpecularStrength);
+        vec3 lightSpecularOut = lightColor * specular(surfaceBlend, viewDir, lightReflectDir, vSpecularGloss, vSpecularStrength);
+        if (isTerrain)
+            lightSpecularOut *= terrainSpecularVisibility(lightDotNormals);
 
         // point lights
         vec3 pointLightsOut = vec3(0);
         vec3 pointLightsSpecularOut = vec3(0);
         float subsurface = material1.subsurface;
-        calculateLighting(IN.position, normals, viewDir, materialBlend, vSpecularGloss, vSpecularStrength,
+        calculateLighting(IN.position, normals, viewDir, surfaceBlend, vSpecularGloss, vSpecularStrength,
             subsurface, pointLightsOut, pointLightsSpecularOut);
 
         // sky light
@@ -529,7 +532,7 @@ void main() {
         outputColor.rgb = linearToSrgb(outputColor.rgb);
 
         if (isUnderwater) {
-            sampleUnderwater(outputColor.rgb, waterType, waterDepth, lightDotNormals);
+            sampleUnderwater(outputColor.rgb, waterType, waterDepth, lightDotNormals, inverseShadow);
         }
     }
     #endif // WATER_PASS

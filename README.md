@@ -1,3 +1,5 @@
+> **OSRS HD Enhanced development fork:** this repository is an unapproved prototype. The upstream installation instructions below refer only to the original, reviewed 117 HD plugin. Do not install this fork on a live account. See [development guardrails](DEVELOPMENT_GUARDRAILS.md) and the [packaging and asset review](docs/PLUGIN_HUB_AND_ASSET_REVIEW.md).
+
 <p align="center"><img width=60% src="https://user-images.githubusercontent.com/831317/223843536-9aa497c7-37ed-4d5f-98fd-1ba8aaa99d40.png"></p>
 
 <p align="center">

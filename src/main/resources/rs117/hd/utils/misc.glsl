@@ -87,6 +87,12 @@ vec3 normalizedLayerWeights(vec3 weights, vec3 layerMask) {
         layerMask / max(dot(layerMask, vec3(1.0)), 1.0);
 }
 
+// The diffuse terrain layer mix also controls material lighting attributes.
+// Keep the original color blend, but avoid lighting a fully hidden layer.
+vec3 terrainSurfaceWeights(vec3 underlayWeights, vec3 overlayWeights, float overlayMix) {
+    return mix(underlayWeights, overlayWeights, clamp(overlayMix, 0.0, 1.0));
+}
+
 float unpackHalfFloat(uint h) {
     uint sign = (h >> 15u) & 0x1u;
     uint exponent = (h >> 10u) & 0x1Fu;

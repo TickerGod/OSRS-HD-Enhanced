@@ -24,6 +24,12 @@
  */
 #pragma once
 
+// Fade direct specular near the light terminator on terrain. This does
+// not alter the normal map, the authored gloss, or non-terrain highlights.
+float terrainSpecularVisibility(float lightDotNormals) {
+    return smoothstep(0.0, 0.15, clamp(lightDotNormals, 0.0, 1.0));
+}
+
 float specular(vec3 texBlend, vec3 viewDir, vec3 reflectDir, vec3 specularGloss, vec3 specularStrength) {
     float vDotR = clamp(dot(viewDir, reflectDir), 1e-10, 1.);
     vec3 spec = pow(vec3(vDotR), specularGloss) * specularStrength;

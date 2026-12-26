@@ -258,6 +258,84 @@ public class RenderingBoundaryRegressionTest {
     }
 
     @Test
+    public void visibleTerrainLayerDrivesLightingAttributes() {
+        double[] underlay = {1,0,0};
+        double[] overlay = {0,.25,.75};
+        double[] ao = {.2,.6,1};
+        for (int i=0;i<=100;i++) {
+            double t=i/100.0;
+            double[] surface={mix(underlay[0],overlay[0],t),mix(underlay[1],overlay[1],t),mix(underlay[2],overlay[2],t)};
+            assertEquals(1,surface[0]+surface[1]+surface[2],EPS);
+            assertEquals(mix(.2,.9,t),dot(surface,ao),EPS);
+            for (double w:surface) assertTrue(w>=0 && w<=1);
+        }
+    }
+
+    @Test
+    public void foamSuppressesOnlyCoveredAdditiveHighlights() {
+        for (double light: new double[]{0,.25,1,10}) {
+            double previous=light;
+            for (int i=0;i<=100;i++) {
+                double coverage=i/100.0;
+                double highlight=light*(1-coverage);
+                assertTrue(highlight>=0 && highlight<=previous+EPS);
+                if (i==0) assertEquals(light,highlight,EPS);
+                if (i==100) assertEquals(0,highlight,EPS);
+                previous=highlight;
+            }
+        }
+    }
+
+    @Test
+    public void projectedCausticsRespectShadowVisibilityAndAuthoredDepth() {
+        for (double depth:new double[]{0,150,325,500,800}) {
+            double falloff=1-smoothstep(0,512,depth);
+            for (double incidence:new double[]{-.5,0,.185,.35,1}) {
+                double i=clamp(incidence,0,1);
+                double full=falloff*i*smoothstep(.02,.35,i);
+                double previous=0;
+                for (int j=-1;j<=11;j++) {
+                    double light=full*clamp(j/10.0,0,1);
+                    assertTrue(light>=previous-EPS && light<=full+EPS);
+                    if(j<=0) assertEquals(0,light,EPS);
+                    if(j>=10) assertEquals(full,light,EPS);
+                    previous=light;
+                }
+            }
+        }
+    }
+
+    @Test
+    public void directionalTerrainSpecularFacesLightWithSmoothTerminator() {
+        assertEquals(0,smoothstep(0,.15,clamp(-1,0,1)),EPS);
+        assertEquals(.5,smoothstep(0,.15,.075),EPS);
+        assertEquals(1,smoothstep(0,.15,.15),EPS);
+        double previous=0;
+        for(int j=-100;j<=100;j++) {
+            double factor=smoothstep(0,.15,clamp(j/100.0,0,1));
+            assertTrue(factor>=previous-EPS && factor<=1);
+            previous=factor;
+        }
+    }
+
+    @Test
+    public void newReflectionAndLightingPathsAreWiredWithoutReplacingHazardPalette() throws IOException {
+        String water=shader("utils/water.glsl"), scene=shader("scene_frag.glsl");
+        String spec=shader("utils/specular.glsl"), misc=shader("utils/misc.glsl");
+        assertTrue(water.contains("horizontalTerm / max(root + towardCamera, 1e-20)"));
+        assertTrue(water.contains("n = compressWaterReflectionNormal(n, viewDir)"));
+        assertTrue(water.contains("viewDir.y < 0.0 && waterType.fresnelAmount != 0.86"));
+        assertTrue(water.contains("bool isHazardous = waterType.fresnelAmount == 0.86;"));
+        assertTrue(water.contains("pointLightsSpecularOut * (1.0 - litFoamAmount) + specularComposite / 3"));
+        assertTrue(water.contains("causticsLight *= clamp(lightVisibility, 0.0, 1.0)"));
+        assertTrue(scene.contains("waterDepth, lightDotNormals, inverseShadow)"));
+        assertTrue(misc.contains("return mix(underlayWeights, overlayWeights, clamp(overlayMix, 0.0, 1.0));"));
+        assertTrue(scene.contains("surfaceBlend.x * aoFactor"));
+        assertTrue(scene.contains("lightSpecularOut *= terrainSpecularVisibility(lightDotNormals)"));
+        assertTrue(spec.contains("smoothstep(0.0, 0.15, clamp(lightDotNormals, 0.0, 1.0))"));
+    }
+
+    @Test
     public void shaderWiringUsesBoundedRenderingPaths() throws IOException {
         String misc=shader("utils/misc.glsl"), scene=shader("scene_frag.glsl");
         String water=shader("utils/water.glsl"), lights=shader("utils/lights.glsl");
@@ -269,7 +347,8 @@ public class RenderingBoundaryRegressionTest {
         assertTrue(scene.contains("ambientLightOut *= clamp(aoFactor, 0.0, 1.0)"));
         assertTrue(scene.contains("isTerrain ? mix(1.0, clamp(aoFactor, 0.0, 1.0), 0.35) : 1.0"));
         assertTrue(scene.contains("skyLightStrength * skyOcclusion"));
-        assertTrue(scene.contains("normalizeOrFallback(n1 * materialBlend.x"));
+        assertTrue(scene.contains("normalizeOrFallback(n1 * surfaceBlend.x"));
+        assertTrue(scene.contains("terrainSurfaceWeights(underlayBlend, overlayBlend, overlayMix)"));
         assertTrue(water.contains("vertical / max(length(vec2(vertical, slopeLimit)), 1e-12)"));
         assertTrue(water.contains("normalizeOrFallback(n1 + n2 + n3"));
         int alphaClamp = water.indexOf("float alpha = clamp(max(baseOpacity");

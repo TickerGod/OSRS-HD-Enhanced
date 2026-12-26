@@ -50,13 +50,6 @@ tasks.register('run', JavaExec) {
 	args "--developer-mode", "--debug", "--disable-telemetry"
 }
 
-// Preserve the upstream BSD notice in both production archives.
-tasks.withType(Jar).configureEach {
-	from('LICENSE') {
-		into 'META-INF'
-	}
-}
-
 tasks.register('shadowJar', Jar) {
 	// A distributable prototype must contain production classes only. RuneLite
 	// supplies its API at runtime; test fixtures and test dependencies stay out.

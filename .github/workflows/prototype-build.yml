@@ -51,6 +51,26 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      - name: Install test-only software OpenGL runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri
+
+      - name: Compile and execute rendering shader fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/shader_smoke.py | tee build/shader-smoke.log
+
+      - name: Upload shader execution report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: software-opengl-report
+          path: build/shader-smoke.log
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Assemble plugin
         run: ./gradlew --no-daemon assemble shadowJar
 
@@ -61,6 +81,9 @@ jobs:
           JAR="$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-prototype.jar' -print -quit)"
           test -n "$JAR"
           test -s "$JAR"
+          cmp LICENSE src/main/resources/META-INF/LICENSE
+          unzip -p "$JAR" META-INF/LICENSE | cmp LICENSE -
+          unzip -p "$JAR" rs117/hd/scene/textures/000_licenses.txt | cmp src/main/resources/rs117/hd/scene/textures/000_licenses.txt -
           jar tf "$JAR" > /tmp/osrs-hd-standard-contents.txt
           grep -qx 'rs117/hd/HdPlugin.class' /tmp/osrs-hd-standard-contents.txt
           ! grep -q 'rs117/hd/HdPluginTest.class' /tmp/osrs-hd-standard-contents.txt
@@ -78,6 +101,8 @@ jobs:
           JAR="$(find build/libs -maxdepth 1 -type f -name '*-prototype.jar' -print -quit)"
           test -n "$JAR"
           test -s "$JAR"
+          unzip -p "$JAR" META-INF/LICENSE | cmp LICENSE -
+          unzip -p "$JAR" rs117/hd/scene/textures/000_licenses.txt | cmp src/main/resources/rs117/hd/scene/textures/000_licenses.txt -
           jar tf "$JAR" > /tmp/osrs-hd-prototype-contents.txt
           grep -qx 'rs117/hd/HdPlugin.class' /tmp/osrs-hd-prototype-contents.txt
           ! grep -q 'rs117/hd/HdPluginTest.class' /tmp/osrs-hd-prototype-contents.txt

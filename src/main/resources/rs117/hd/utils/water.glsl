@@ -37,6 +37,23 @@
     #include <utils/sky_sampling.glsl>
 #endif
 
+// Keep reflection rays above the water plane for above-surface cameras.
+// Use a cancellation-resistant quadratic root for slopes facing the camera.
+vec3 compressWaterReflectionNormal(vec3 n, vec3 viewDir) {
+    float viewElevation = -viewDir.y;
+    if (viewElevation <= 0.0 || -n.y <= 1e-6)
+        return vec3(0, -1, 0);
+    float towardCamera = dot(n.xz, viewDir.xz);
+    float horizontalTerm = viewElevation * viewElevation * dot(n.xz, n.xz);
+    float root = sqrt(towardCamera * towardCamera + horizontalTerm);
+    float slopeLimit = towardCamera > 0.0 ?
+        horizontalTerm / max(root + towardCamera, 1e-20) :
+        max(root - towardCamera, 0.0);
+    float vertical = viewElevation * -n.y;
+    n.xz *= vertical / max(length(vec2(vertical, slopeLimit)), 1e-12);
+    return normalizeOrFallback(n, vec3(0, -1, 0));
+}
+
 vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
     WaterType waterType = getWaterType(waterTypeIndex);
 
@@ -159,25 +176,12 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
     if (uboSky.enabled) {
         vec3 n = normals;
         n.y *= 0.16;
-        // Compress exaggerated slopes before they reflect below the water plane.
-        // For slope p = n.xz / -n.y, the reflected ray points upward when
-        // v * (1 - dot(p, p)) + 2 * dot(p, viewDir.xz) > 0, where v is view elevation.
-        // Resolve that slope limit, then approach it smoothly instead of pinning rays
-        // to the horizon. This also keeps the normal facing an above-water camera.
-        float viewElevation = -viewDir.y;
-        if (viewElevation > 0.0 && -n.y > 1e-6) {
-            float towardCamera = dot(n.xz, viewDir.xz);
-            float slopeLimit = max(sqrt(towardCamera * towardCamera +
-                viewElevation * viewElevation * dot(n.xz, n.xz)) - towardCamera, 0.0);
-            // Algebraically equivalent to 1/sqrt(1 + ratio^2), without
-            // dividing by a vanishing view elevation or squaring a huge ratio.
-            float vertical = viewElevation * -n.y;
-            n.xz *= vertical / max(length(vec2(vertical, slopeLimit)), 1e-12);
-        } else {
-            n = vec3(0, -1, 0);
-        }
-        n = normalizeOrFallback(n, vec3(0, -1, 0));
+        n = compressWaterReflectionNormal(n, viewDir);
         vec3 skyNormal = normalizeOrFallback(normals * vec3(0.2, 1, 0.2), vec3(0, -1, 0));
+        // Guard the background ray too, except for the specially authored
+        // hazardous sailing-water palette, whose reflection contrast is retained.
+        if (viewDir.y < 0.0 && waterType.fresnelAmount != 0.86)
+            skyNormal = compressWaterReflectionNormal(skyNormal, viewDir);
         vec3 skyViewDir = reflect(-viewDir, skyNormal);
         vec3 diskViewDir = reflect(-viewDir, n);
         // Reduce only nebula emission to suit the deliberately strong legacy reflection.
@@ -297,7 +301,9 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
         float litFoamAmount = clamp(foamAmount * foamColor.r, 0.0, 1.0);
         baseColor = mix(baseColor, foamColor, litFoamAmount);
         vec3 specularComposite = mix(directionalSpecular, vec3(0.0), litFoamAmount);
-        baseColor += pointLightsSpecularOut + directionalSpecular / 3;
+        // Foam interrupts the continuous reflecting surface. Apply its existing
+        // coverage to the additive highlights, without changing water opacity.
+        baseColor += pointLightsSpecularOut * (1.0 - litFoamAmount) + specularComposite / 3;
 
         // The same bounded alpha is used for both blending and flat-water color.
         // HDR highlights must not extrapolate the authored depth/surface tint.
@@ -347,7 +353,7 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
 
 #endif // WATER_PASS || LEGACY_RENDERER
 
-void sampleUnderwater(inout vec3 outputColor, WaterType waterType, float depth, float lightDotNormals) {
+void sampleUnderwater(inout vec3 outputColor, WaterType waterType, float depth, float lightDotNormals, float lightVisibility) {
     // underwater terrain
     float lowestColorLevel = 500;
     float midColorLevel = 150;
@@ -383,6 +389,8 @@ void sampleUnderwater(inout vec3 outputColor, WaterType waterType, float depth, 
 
         vec3 causticsColor = uboGlobal.underwaterCausticsColor * uboGlobal.underwaterCausticsStrength;
         float causticsLight = causticsIncidence(lightDotNormals);
+        // A shadowed receiver cannot gain projected sunlight from caustics.
+        causticsLight *= clamp(lightVisibility, 0.0, 1.0);
         outputColor.rgb *= 1 + caustics * causticsColor * depthMultiplier * causticsLight * uboGlobal.lightStrength;
     }
 }
