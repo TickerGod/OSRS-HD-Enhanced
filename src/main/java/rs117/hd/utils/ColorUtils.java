@@ -272,6 +272,26 @@ public class ColorUtils {
 		return hslToSrgb(hsvToHsl(hsv));
 	}
 
+	/**
+	 * Apply the scene saturation and contrast transform used by output_transform.glsl.
+	 * Neutral values preserve the input exactly (after the shader's input clamp).
+	 */
+	public static float[] applySaturationContrast(float[] srgb, float saturation, float contrast) {
+		float[] input = {
+			clamp(srgb[0], 0, 1),
+			clamp(srgb[1], 0, 1),
+			clamp(srgb[2], 0, 1)
+		};
+
+		if (saturation == 1f && contrast == 1f)
+			return input;
+
+		float[] hsv = srgbToHsv(input);
+		hsv[1] = clamp(hsv[1] * saturation, 0, 1);
+		hsv[2] = clamp(.5f + (hsv[2] - .5f) * contrast, 0, 1);
+		return hsvToSrgb(hsv);
+	}
+
 	// Convenience functions for converting different formats into linear RGB, sRGB or packed HSL
 
 	/**
