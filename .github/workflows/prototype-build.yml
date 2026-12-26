@@ -1,0 +1,44 @@
+name: Prototype build
+
+on:
+  push:
+    branches:
+      - enhanced/prototype
+  pull_request:
+    branches:
+      - enhanced/prototype
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prototype-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Compile and test (Java 11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Compile and run tests
+        run: ./gradlew --no-daemon clean test
+
+      - name: Assemble plugin
+        run: ./gradlew --no-daemon assemble
