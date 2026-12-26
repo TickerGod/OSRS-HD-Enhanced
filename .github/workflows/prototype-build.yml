@@ -54,22 +54,46 @@ jobs:
       - name: Assemble plugin
         run: ./gradlew --no-daemon assemble shadowJar
 
-      - name: Verify assembled plugin JAR
+      - name: Verify standard RuneLite plugin JAR
         shell: bash
         run: |
           set -euo pipefail
-          JAR="$(find build/libs -maxdepth 1 -type f -name '*-all.jar' -print -quit)"
+          JAR="$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-prototype.jar' -print -quit)"
           test -n "$JAR"
           test -s "$JAR"
-          jar tf "$JAR" > /tmp/osrs-hd-jar-contents.txt
-          grep -qx 'rs117/hd/HdPlugin.class' /tmp/osrs-hd-jar-contents.txt
+          jar tf "$JAR" > /tmp/osrs-hd-standard-contents.txt
+          grep -qx 'rs117/hd/HdPlugin.class' /tmp/osrs-hd-standard-contents.txt
+          ! grep -q 'rs117/hd/HdPluginTest.class' /tmp/osrs-hd-standard-contents.txt
+          if unzip -p "$JAR" META-INF/MANIFEST.MF | grep -q '^Main-Class:'; then
+            echo "Plugin JAR must not declare a developer harness Main-Class"
+            exit 1
+          fi
           sha256sum "$JAR"
-          echo "Verified plugin entrypoint in $JAR"
+          echo "Verified standard RuneLite plugin JAR: $JAR"
 
-      - name: Upload assembled plugin JAR
+      - name: Verify standalone prototype JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAR="build/libs/OSRS-HD-Enhanced-1.6.0-prototype.jar"
+          test -s "$JAR"
+          jar tf "$JAR" > /tmp/osrs-hd-prototype-contents.txt
+          grep -qx 'rs117/hd/HdPlugin.class' /tmp/osrs-hd-prototype-contents.txt
+          ! grep -q 'rs117/hd/HdPluginTest.class' /tmp/osrs-hd-prototype-contents.txt
+          sha256sum "$JAR"
+
+      - name: Upload standard RuneLite plugin JAR
         uses: actions/upload-artifact@v4
         with:
           name: osrs-hd-enhanced-plugin
-          path: build/libs/*-all.jar
+          path: build/libs/OSRS-HD-Enhanced-1.6.0.jar
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload standalone prototype JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: osrs-hd-enhanced-prototype
+          path: build/libs/OSRS-HD-Enhanced-1.6.0-prototype.jar
           if-no-files-found: error
           retention-days: 7

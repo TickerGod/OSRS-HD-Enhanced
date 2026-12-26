@@ -14,7 +14,7 @@ repositories {
 }
 
 def runeLiteVersion = '1.13.+'
-def pluginMainClass = 'rs117.hd.HdPluginTest'
+def pluginMainClass = 'rs117.hd.HdPluginTest' // Developer harness only; never the plugin artifact entry point
 
 dependencies {
 	compileOnly group: 'net.runelite', name: 'client', version: runeLiteVersion
@@ -51,16 +51,15 @@ tasks.register('run', JavaExec) {
 }
 
 tasks.register('shadowJar', Jar) {
-	dependsOn configurations.testRuntimeClasspath
-	manifest {
-		attributes('Main-Class': pluginMainClass, 'Multi-Release': true)
-	}
-
+	// A distributable prototype must contain production classes only. RuneLite
+	// supplies its API at runtime; test fixtures and test dependencies stay out.
 	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+	manifest {
+		attributes('Multi-Release': true)
+	}
 	from sourceSets.main.output
-	from sourceSets.test.output
 	from {
-		configurations.testRuntimeClasspath.collect { file ->
+		configurations.runtimeClasspath.collect { file ->
 			file.isDirectory() ? file : zipTree(file)
 		}
 	}
@@ -72,6 +71,6 @@ tasks.register('shadowJar', Jar) {
 	exclude '**/module-info.class'
 
 	group = BasePlugin.BUILD_GROUP
-	archiveClassifier.set('shadow')
-	archiveFileName.set("${rootProject.name}-${project.version}-all.jar")
+	archiveClassifier.set('prototype')
+	archiveFileName.set("${rootProject.name}-${project.version}-prototype.jar")
 }

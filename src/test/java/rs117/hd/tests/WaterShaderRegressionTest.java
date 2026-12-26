@@ -219,6 +219,41 @@ public class WaterShaderRegressionTest {
 		assertFalse(shader.contains("1.0 - depth / maxCausticsDepth"));
 	}
 
+
+	@Test
+	public void testWaterReflectionUsesAbsoluteViewAngleForSchlickFresnel() throws IOException {
+		String shader;
+		try (InputStream input = getClass().getResourceAsStream("/rs117/hd/utils/water.glsl")) {
+			assertTrue("water shader resource must be present", input != null);
+			shader = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+		}
+		assertTrue(shader.contains("float fresnel = 1.0 - clamp(abs(viewDotNormals), 0.0, 1.0);"));
+		assertFalse(shader.contains("float fresnel = 1.0 - clamp(viewDotNormals, 0.0, 1.0);"));
+	}
+
+	@Test
+	public void testSchlickReflectionReferenceIsSymmetricAndMonotonic() {
+		assertEquals(schlickReflection(0.75, 1.0), schlickReflection(0.75, -1.0), 1e-12);
+		assertEquals(0.75, schlickReflection(0.75, 1.0), 1e-12);
+		assertEquals(1.0, schlickReflection(0.75, 0.0), 1e-12);
+		double previous = 0.75;
+		for (int i = 1; i <= 100; i++) {
+			double cosine = 1.0 - i / 100.0;
+			double reflection = schlickReflection(0.75, cosine);
+			assertTrue(Double.isFinite(reflection));
+			assertTrue(reflection >= previous - 1e-12);
+			assertTrue(reflection >= 0.75 && reflection <= 1.0);
+			previous = reflection;
+		}
+	}
+
+	private static double schlickReflection(double baseOpacity, double viewDot) {
+		double cosine = Math.max(0.0, Math.min(1.0, Math.abs(viewDot)));
+		double fresnel = 1.0 - cosine;
+		double f2 = fresnel * fresnel;
+		return Math.max(0.0, Math.min(1.0, baseOpacity + (1.0 - baseOpacity) * f2 * f2 * fresnel));
+	}
+
 	@Test
 	public void testFresnelUsesConfiguredWaterTypeOpacity() throws IOException {
 		String shader;

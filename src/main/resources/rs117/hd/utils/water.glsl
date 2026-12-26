@@ -144,7 +144,7 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
     // Fresnel reflection starts from the water type's authored opacity, keeping
     // shallow, swamp, and other configured water surfaces distinct at head-on angles.
     float baseOpacity = clamp(waterType.baseOpacity, 0.0, 1.0);
-    float fresnel = 1.0 - clamp(viewDotNormals, 0.0, 1.0);
+    float fresnel = 1.0 - clamp(abs(viewDotNormals), 0.0, 1.0);
     float schlickReflection = fresnel * fresnel * fresnel * fresnel * fresnel;
     float finalFresnel = clamp(mix(baseOpacity, 1.0, schlickReflection * 1.2), 0.0, 1.0);
     vec3 surfaceColor = vec3(0);
