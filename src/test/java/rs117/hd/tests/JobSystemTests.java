@@ -110,10 +110,10 @@ public class JobSystemTests {
 				.build(
 					"Task" + i,
 					t -> {
-						busyWork(t, 100); // short work for speed
+						busyWork(t, 10); // short CPU-bound work keeps the 1,000-job stress test CI-friendly
 					}
 				)
-				.queue());
+				.queue(false));
 		}
 
 		// Low-priority jobs are queued FIFO, so wait in submission order.
