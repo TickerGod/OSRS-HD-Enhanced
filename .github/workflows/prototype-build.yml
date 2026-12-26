@@ -54,6 +54,18 @@ jobs:
       - name: Assemble plugin
         run: ./gradlew --no-daemon assemble shadowJar
 
+      - name: Verify assembled plugin JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAR="$(find build/libs -maxdepth 1 -type f -name '*-all.jar' -print -quit)"
+          test -n "$JAR"
+          test -s "$JAR"
+          jar tf "$JAR" > /tmp/osrs-hd-jar-contents.txt
+          grep -qx 'rs117/hd/HdPlugin.class' /tmp/osrs-hd-jar-contents.txt
+          sha256sum "$JAR"
+          echo "Verified plugin entrypoint in $JAR"
+
       - name: Upload assembled plugin JAR
         uses: actions/upload-artifact@v4
         with:
