@@ -285,7 +285,7 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
             baseColor *= .75f; // Sailing hack
 
         vec3 foamColor = waterType.foamColor * foamMask * compositeLight;
-        float litFoamAmount = foamAmount * foamColor.r;
+        float litFoamAmount = clamp(foamAmount * foamColor.r, 0.0, 1.0);
         baseColor = mix(baseColor, foamColor, litFoamAmount);
         vec3 specularComposite = mix(directionalSpecular, vec3(0.0), litFoamAmount);
         baseColor += pointLightsSpecularOut + directionalSpecular / 3;

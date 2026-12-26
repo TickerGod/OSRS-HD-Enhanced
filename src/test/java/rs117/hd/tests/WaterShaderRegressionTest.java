@@ -67,6 +67,18 @@ public class WaterShaderRegressionTest {
 	}
 
 	@Test
+	public void testLitShorelineFoamCompositeIsBounded() throws IOException {
+		String shader;
+		try (InputStream input = getClass().getResourceAsStream("/rs117/hd/utils/water.glsl")) {
+			assertTrue("water shader resource must be present", input != null);
+			shader = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+		}
+
+		assertTrue(shader.contains("float litFoamAmount = clamp(foamAmount * foamColor.r, 0.0, 1.0);"));
+		assertFalse(shader.contains("float litFoamAmount = foamAmount * foamColor.r;"));
+	}
+
+	@Test
 	public void testWaterSpecularUsesViewAngleFresnel() throws IOException {
 		String shader;
 		try (InputStream input = getClass().getResourceAsStream("/rs117/hd/utils/water.glsl")) {
@@ -88,11 +100,42 @@ public class WaterShaderRegressionTest {
 			shader = new String(input.readAllBytes(), StandardCharsets.UTF_8);
 		}
 
-		assertTrue(shader.contains("float shallowDepthBlend = smoothstep(0.0, midColorLevel, max(depth, 0.0));"));
-		assertTrue(shader.contains("float deepDepthBlend = smoothstep(midColorLevel, lowestColorLevel, depth);"));
-		assertTrue(shader.contains("float depthMultiplier = clamp(1.0 - depth / maxCausticsDepth, 0.0, 1.0);"));
+		assertTrue(shader.contains("float boundedDepth = max(depth, 0.0);") && shader.contains("float shallowDepthBlend = smoothstep(0.0, midColorLevel, boundedDepth);"));
+		assertTrue(shader.contains("float deepDepthBlend = smoothstep(midColorLevel, lowestColorLevel, boundedDepth);"));
+		assertTrue(shader.contains("float depthMultiplier = 1.0 - smoothstep(0.0, maxCausticsDepth, boundedDepth);"));
 		assertFalse(shader.contains("translateRange(0, midColorLevel, depth)"));
 		assertFalse(shader.contains("translateRange(midColorLevel, lowestColorLevel, depth)"));
+	}
+
+	@Test
+	public void testUnderwaterDepthReferenceHandlesNegativeAndShallowDepth() {
+		assertEquals(0.0, referenceUnderwaterDepthBlend(-25.0), 1e-9);
+		assertEquals(0.0, referenceUnderwaterDepthBlend(0.0), 1e-9);
+		assertEquals(0.5, referenceUnderwaterDepthBlend(75.0), 1e-9);
+	}
+
+	@Test
+	public void testUnderwaterDepthReferenceHandlesMidAndDeepWater() {
+		assertEquals(1.0, referenceUnderwaterDepthBlend(150.0), 1e-9);
+		assertEquals(0.5, referenceUnderwaterDepthBlend(325.0), 1e-9);
+		assertEquals(0.0, referenceUnderwaterDepthBlend(500.0), 1e-9);
+		assertEquals(0.0, referenceUnderwaterDepthBlend(800.0), 1e-9);
+	}
+
+	private static double referenceUnderwaterDepthBlend(double depth) {
+		double boundedDepth = Math.max(depth, 0.0);
+		if (boundedDepth < 150.0) {
+			return smoothstep(0.0, 150.0, boundedDepth);
+		}
+		if (boundedDepth < 500.0) {
+			return 1.0 - smoothstep(150.0, 500.0, boundedDepth);
+		}
+		return 0.0;
+	}
+
+	private static double smoothstep(double edge0, double edge1, double value) {
+		double x = Math.max(0.0, Math.min(1.0, (value - edge0) / (edge1 - edge0)));
+		return x * x * (3.0 - 2.0 * x);
 	}
 
 	@Test
