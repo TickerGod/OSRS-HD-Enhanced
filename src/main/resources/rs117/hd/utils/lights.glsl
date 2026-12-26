@@ -19,7 +19,7 @@ float thinSheetTransmission(float incidence, float viewTowardLight, float subsur
 #if DYNAMIC_LIGHTS
 void calculateLight(
     int lightIdx, vec3 position, vec3 normals, vec3 viewDir,
-    vec3 texBlend, vec3 specularGloss, vec3 specularStrength, float subsurface,
+    vec3 texBlend, vec3 specularGloss, vec3 specularStrength, float subsurface, bool terrain,
     inout vec3 pointLightsOut, inout vec3 pointLightsSpecularOut
 ) {
     PointLight light = uboLights.PointLightArray[lightIdx];
@@ -43,6 +43,8 @@ void calculateLight(
 
         vec3 pointLightReflectDir = reflect(-pointLightDir, normals);
         float directionValidity = smoothstep(0.0, 1e-6, distanceSquared);
+        if (terrain)
+            directionValidity *= terrainSpecularVisibility(pointLightDotNormals);
         pointLightsSpecularOut += pointLightColor * directionValidity *
             specular(texBlend, viewDir, pointLightReflectDir, specularGloss, specularStrength);
     }
@@ -50,7 +52,7 @@ void calculateLight(
 
 void calculateLighting(
     vec3 position, vec3 normals, vec3 viewDir,
-    vec3 texBlend, vec3 specularGloss, vec3 specularStrength, float subsurface,
+    vec3 texBlend, vec3 specularGloss, vec3 specularStrength, float subsurface, bool terrain,
     inout vec3 pointLightsOut, inout vec3 pointLightsSpecularOut
 ) {
     #if TILED_LIGHTING
@@ -68,13 +70,13 @@ void calculateLighting(
                 if (unpackedData[0] >= 0)                                      \
                     calculateLight(unpackedData[0],                            \
                         position, normals, viewDir,                            \
-                        texBlend, specularGloss, specularStrength, subsurface, \
+                        texBlend, specularGloss, specularStrength, subsurface, terrain, \
                         pointLightsOut, pointLightsSpecularOut);               \
                                                                                \
                 if (unpackedData[1] >= 0)                                      \
                     calculateLight(unpackedData[1],                            \
                         position, normals, viewDir,                            \
-                        texBlend, specularGloss, specularStrength, subsurface, \
+                        texBlend, specularGloss, specularStrength, subsurface, terrain, \
                         pointLightsOut, pointLightsSpecularOut);
 
             PROCESS_TILED_LIGHT_COMPONENT(0);
@@ -85,10 +87,10 @@ void calculateLighting(
     #else
         for (int lightIdx = 0; lightIdx < uboGlobal.pointLightsCount; lightIdx++)
             calculateLight(lightIdx, position, normals, viewDir,
-                texBlend, specularGloss, specularStrength, subsurface,
+                texBlend, specularGloss, specularStrength, subsurface, terrain,
                 pointLightsOut, pointLightsSpecularOut);
     #endif
 }
 #else
-#define calculateLighting(position, normals, viewDir, texBlend, specularGloss, specularStrength, subsurface, pointLightsOut, pointLightsSpecularOut)
+#define calculateLighting(position, normals, viewDir, texBlend, specularGloss, specularStrength, subsurface, terrain, pointLightsOut, pointLightsSpecularOut)
 #endif

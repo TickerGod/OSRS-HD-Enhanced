@@ -110,6 +110,10 @@ void main() {
     // View & light directions are from the fragment to the camera/light
     vec3 viewDir = normalizeOrFallback(uboGlobal.cameraPos - IN.position, downDir);
     vec3 flatNormal = normalizeOrFallback(cross(dFdx(IN.position), dFdy(IN.position)), downDir);
+    // Capture world-space texture gradients uniformly before water/terrain
+    // paths diverge. The water-only variant can eliminate these unused values.
+    vec2 worldUvDx = dFdx(worldUvs(1.0));
+    vec2 worldUvDy = dFdy(worldUvs(1.0));
 
     bool identicalMaterials = !isTerrain || (
         ((fMaterialData[0] ^ fMaterialData[1] | (fMaterialData[0] ^ fMaterialData[2]))
@@ -426,7 +430,9 @@ void main() {
         vec3 dirLightColor = uboGlobal.lightColor * uboGlobal.lightStrength;
 
         // underwater caustics based on directional light
-        if (uboGlobal.underwaterCaustics && uboGlobal.underwaterEnvironment) {
+        if (uboGlobal.underwaterCaustics && uboGlobal.underwaterEnvironment &&
+            inverseShadow > 0.0 && uboGlobal.lightStrength > 0.0 &&
+            uboGlobal.underwaterCausticsStrength > 0.0 && causticsIncidence(lightDotNormals) > 0.0) {
             float scale = 12.8;
             vec2 causticsUv = worldUvs(scale);
 
@@ -436,7 +442,7 @@ void main() {
             vec2 flow1 = causticsUv + animationFrame(19) * direction + drift;
             vec2 flow2 = causticsUv * 1.25 + animationFrame(37) * -direction + drift;
 
-            vec3 caustics = sampleCaustics(flow1, flow2) * 2;
+            vec3 caustics = vec3(sampleCausticsChannelGrad(flow1, flow2, worldUvDx / scale, worldUvDy / scale, 1.25)) * 2;
 
             vec3 causticsColor = uboGlobal.underwaterCausticsColor * uboGlobal.underwaterCausticsStrength;
             dirLightColor += caustics * causticsColor * causticsIncidence(lightDotNormals) *
@@ -460,7 +466,7 @@ void main() {
         vec3 pointLightsSpecularOut = vec3(0);
         float subsurface = material1.subsurface;
         calculateLighting(IN.position, normals, viewDir, surfaceBlend, vSpecularGloss, vSpecularStrength,
-            subsurface, pointLightsOut, pointLightsSpecularOut);
+            subsurface, isTerrain, pointLightsOut, pointLightsSpecularOut);
 
         // sky light
         vec3 skyLightColor = uboGlobal.fogColor;
@@ -532,7 +538,7 @@ void main() {
         outputColor.rgb = linearToSrgb(outputColor.rgb);
 
         if (isUnderwater) {
-            sampleUnderwater(outputColor.rgb, waterType, waterDepth, lightDotNormals, inverseShadow);
+            sampleUnderwater(outputColor.rgb, waterType, waterDepth, lightDotNormals, inverseShadow, worldUvDx, worldUvDy);
         }
     }
     #endif // WATER_PASS

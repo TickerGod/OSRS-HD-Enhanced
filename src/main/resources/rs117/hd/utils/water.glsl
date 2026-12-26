@@ -54,6 +54,12 @@ vec3 compressWaterReflectionNormal(vec3 n, vec3 viewDir) {
     return normalizeOrFallback(n, vec3(0, -1, 0));
 }
 
+// Preserve the hazard palette and source alpha while softening disk
+// highlights over ordinary foam; never increase celestial light.
+float waterCelestialFoamVisibility(float foamCoverage, bool isHazardous) {
+    return isHazardous ? 1.0 : mix(1.0, 0.65, clamp(foamCoverage, 0.0, 1.0));
+}
+
 vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
     WaterType waterType = getWaterType(waterTypeIndex);
 
@@ -78,7 +84,6 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
     vec3 n1 = linearToSrgb(texture(textureArray, vec3(uv1, waterType.normalMap)).xyz);
     vec3 n2 = linearToSrgb(texture(textureArray, vec3(uv2, waterType.normalMap)).xyz);
     vec3 n3 = linearToSrgb(texture(textureArray, vec3(uv3, waterType.normalMap)).xyz);
-    float foamMask = texture(textureArray, vec3(uvFoam, MAT_WATER_FOAM.colorMap)).r;
 
     // normals
     n1 = -vec3((n1.x * 2 - 1) * waterType.normalStrength, n1.z, (n1.y * 2 - 1) * waterType.normalStrength);
@@ -131,11 +136,13 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
     vec3 pointLightsOut = vec3(0);
     vec3 pointLightsSpecularOut = vec3(0);
     calculateLighting(IN.position, normals, viewDir, fTexBlend, vSpecularGloss, vSpecularStrength,
-        0.0, pointLightsOut, pointLightsSpecularOut);
+        0.0, false, pointLightsOut, pointLightsSpecularOut);
 
     // Apply a restrained Schlick-style view-angle response to direct water highlights.
     // Face-on highlights remain present; grazing angles retain stronger reflections.
-    float waterViewFresnel = pow(1.0 - clamp(abs(viewDotNormals), 0.0, 1.0), 5.0);
+    float fresnel = 1.0 - clamp(abs(viewDotNormals), 0.0, 1.0);
+    float schlickReflection = fresnel * fresnel * fresnel * fresnel * fresnel;
+    float waterViewFresnel = schlickReflection;
     float waterSpecularViewFactor = mix(0.65, 1.0, waterViewFresnel);
     lightSpecularOut *= waterSpecularViewFactor;
     pointLightsSpecularOut *= waterSpecularViewFactor;
@@ -161,12 +168,11 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
     // Fresnel reflection starts from the water type's authored opacity, keeping
     // shallow, swamp, and other configured water surfaces distinct at head-on angles.
     float baseOpacity = clamp(waterType.baseOpacity, 0.0, 1.0);
-    float fresnel = 1.0 - clamp(abs(viewDotNormals), 0.0, 1.0);
-    float schlickReflection = fresnel * fresnel * fresnel * fresnel * fresnel;
     float finalFresnel = clamp(mix(baseOpacity, 1.0, schlickReflection * 1.2), 0.0, 1.0);
     vec3 surfaceColor = vec3(0);
     #if DAYLIGHT_CYCLE && WATER_SPECULAR_REFLECTIONS
     vec3 celestialReflection = vec3(0);
+    float celestialFoamVisibility = 1.0;
     #endif
     #if REDUCE_GLARE_INTENSITY
         vec3 surfaceWithoutGlare;
@@ -257,6 +263,18 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
     foamAmount *= shorelineCoverage;
     float opacityFresnel = max(finalFresnel, 1.0 - clamp(-viewDir.y, 0.0, 1.0));
 
+    // Modern water-pass derivatives are evaluated before the per-fragment
+    // branch; zero foam coverage cannot affect the composite or opacity.
+    #if LEGACY_RENDERER
+        float foamMask = texture(textureArray, vec3(uvFoam, MAT_WATER_FOAM.colorMap)).r;
+    #else
+        vec2 foamDx = dFdx(uvFoam);
+        vec2 foamDy = dFdy(uvFoam);
+        float foamMask = 0.0;
+        if (foamAmount > 0.0)
+            foamMask = textureGrad(textureArray, vec3(uvFoam, MAT_WATER_FOAM.colorMap), foamDx, foamDy).r;
+    #endif
+
     #if REDUCE_GLARE_INTENSITY
     // With glare reduction enabled, first evaluate the glare-free baseline, then the normal water.
     for (int pass = 0; pass <= REDUCE_GLARE_INTENSITY; pass++)
@@ -301,6 +319,9 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
         float litFoamAmount = clamp(foamAmount * foamColor.r, 0.0, 1.0);
         baseColor = mix(baseColor, foamColor, litFoamAmount);
         vec3 specularComposite = mix(directionalSpecular, vec3(0.0), litFoamAmount);
+        #if DAYLIGHT_CYCLE && WATER_SPECULAR_REFLECTIONS
+            celestialFoamVisibility = waterCelestialFoamVisibility(litFoamAmount, isHazardous);
+        #endif
         // Foam interrupts the continuous reflecting surface. Apply its existing
         // coverage to the additive highlights, without changing water opacity.
         baseColor += pointLightsSpecularOut * (1.0 - litFoamAmount) + specularComposite / 3;
@@ -326,7 +347,7 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
         if (uboSky.enabled) {
             float reflectionLuminance = linearSrgbLuminance(celestialReflection);
             if (reflectionLuminance > 0.0) {
-                celestialReflection *= 4.4; // looks about right
+                celestialReflection *= 4.4 * celestialFoamVisibility; // Keep the original disk scale and attenuate foam-covered light.
                 // Approximate the reflection's dominance over at most 18% linear-gray
                 // underwater light. Bright HDR highlights approach opaque before source-alpha
                 // blending; this is an artistic approximation to the actual sRGB composite.
@@ -353,7 +374,7 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
 
 #endif // WATER_PASS || LEGACY_RENDERER
 
-void sampleUnderwater(inout vec3 outputColor, WaterType waterType, float depth, float lightDotNormals, float lightVisibility) {
+void sampleUnderwater(inout vec3 outputColor, WaterType waterType, float depth, float lightDotNormals, float lightVisibility, vec2 worldUvDx, vec2 worldUvDy) {
     // underwater terrain
     float lowestColorLevel = 500;
     float midColorLevel = 150;
@@ -370,9 +391,16 @@ void sampleUnderwater(inout vec3 outputColor, WaterType waterType, float depth, 
         outputColor *= mix(clamp(waterType.depthColor, 0.0, 1.0), vec3(0), deepDepthBlend);
     } else {
         outputColor = vec3(0);
+        return; // Fully absorbed terrain cannot receive visible caustics.
     }
 
     if (uboGlobal.underwaterCaustics) {
+        float causticsLight = causticsIncidence(lightDotNormals);
+        // A shadowed receiver cannot gain projected sunlight from caustics.
+        causticsLight *= clamp(lightVisibility, 0.0, 1.0);
+        if (causticsLight <= 0.0 || uboGlobal.lightStrength <= 0.0 ||
+            uboGlobal.underwaterCausticsStrength <= 0.0)
+            return;
         const float scale = 1.75;
         const float maxCausticsDepth = 128 * 4;
 
@@ -385,12 +413,13 @@ void sampleUnderwater(inout vec3 outputColor, WaterType waterType, float depth, 
         const ivec2 direction = ivec2(1, -2);
         vec2 flow1 = causticsUv + animationFrame(17) * direction;
         vec2 flow2 = causticsUv * 1.5 + animationFrame(23) * -direction;
-        vec3 caustics = sampleCaustics(flow1, flow2, .005);
+        // The gradient is derived before divergent scene branches. Both
+        // animated layers retain their own appropriate texture footprint.
+        vec2 causticsDx = worldUvDx * (.75 / scale);
+        vec2 causticsDy = worldUvDy * (.75 / scale);
+        vec3 caustics = sampleCausticsGrad(flow1, flow2, .005, causticsDx, causticsDy, 1.5);
 
         vec3 causticsColor = uboGlobal.underwaterCausticsColor * uboGlobal.underwaterCausticsStrength;
-        float causticsLight = causticsIncidence(lightDotNormals);
-        // A shadowed receiver cannot gain projected sunlight from caustics.
-        causticsLight *= clamp(lightVisibility, 0.0, 1.0);
         outputColor.rgb *= 1 + caustics * causticsColor * depthMultiplier * causticsLight * uboGlobal.lightStrength;
     }
 }

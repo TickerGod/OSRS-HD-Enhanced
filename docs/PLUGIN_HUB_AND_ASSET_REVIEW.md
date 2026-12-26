@@ -35,3 +35,11 @@ No image, game model, water type, texture, configuration default or asset notice
 - Jagex restrictions on macro and client features: https://legal.jagex.com/docs/rules/macro-and-client-features-not-permitted
 
 Do not modify the installed game client, game cache or other projects. Do not use the prototype with a live account before appropriate review.
+
+## Immutable image baseline and follow-up review
+
+The [asset blob inventory](ASSET_BLOB_INVENTORY.tsv) records each of the 197 tracked PNG/JPEG paths, Git blob identities and byte lengths from verified baseline `6c317d0149438c8d6c115dfadef636d4e5ad0f03`. CI now checks the tracked inventory and exact working-tree image bytes. This is a preservation gate, not evidence that any inherited image has been licensed for new distribution. The per-image legal provenance and missing permission decisions remain unresolved.
+
+The current Plugin Hub guidance recommends contributing compatible changes to an existing plugin where possible to reduce fragmentation. A separately reviewed fork must not assume that the upstream plugin's approval extends to it. Keep the inherited implementation distinct from any approved installation until maintainer clarification and the rights audit are complete.
+
+This batch uses only shader arithmetic, conditional texture sampling and test-only synthetic textures in Mesa. It adds no game assets, runtime dependencies, settings or account communications. The actual GPU frame-time effect is unmeasured; software fixtures validate output and sampling semantics, not FPS.

@@ -32,6 +32,10 @@ float terrainSpecularVisibility(float lightDotNormals) {
 
 float specular(vec3 texBlend, vec3 viewDir, vec3 reflectDir, vec3 specularGloss, vec3 specularStrength) {
     float vDotR = clamp(dot(viewDir, reflectDir), 1e-10, 1.);
+    // All water and identical-gloss materials share the exponent. Preserve
+    // their independent strengths and weights while avoiding two extra powers.
+    if (specularGloss.x == specularGloss.y && specularGloss.x == specularGloss.z)
+        return pow(vDotR, specularGloss.x) * dot(specularStrength, texBlend);
     vec3 spec = pow(vec3(vDotR), specularGloss) * specularStrength;
     return dot(spec, texBlend);
 }

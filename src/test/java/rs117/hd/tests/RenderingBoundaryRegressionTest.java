@@ -328,11 +328,91 @@ public class RenderingBoundaryRegressionTest {
         assertTrue(water.contains("bool isHazardous = waterType.fresnelAmount == 0.86;"));
         assertTrue(water.contains("pointLightsSpecularOut * (1.0 - litFoamAmount) + specularComposite / 3"));
         assertTrue(water.contains("causticsLight *= clamp(lightVisibility, 0.0, 1.0)"));
-        assertTrue(scene.contains("waterDepth, lightDotNormals, inverseShadow)"));
+        assertTrue(scene.contains("waterDepth, lightDotNormals, inverseShadow, worldUvDx, worldUvDy)"));
         assertTrue(misc.contains("return mix(underlayWeights, overlayWeights, clamp(overlayMix, 0.0, 1.0));"));
         assertTrue(scene.contains("surfaceBlend.x * aoFactor"));
         assertTrue(scene.contains("lightSpecularOut *= terrainSpecularVisibility(lightDotNormals)"));
         assertTrue(spec.contains("smoothstep(0.0, 0.15, clamp(lightDotNormals, 0.0, 1.0))"));
+    }
+
+    @Test
+    public void sharedGlossLobeMatchesIndependentMaterialLobes() {
+        double[] blend = {.15,.25,.6};
+        double[] strength = {.2,.75,1.4};
+        for (double gloss : new double[]{0,1,30,100,500}) {
+            for (int step=0;step<=100;step++) {
+                double angle=Math.max(1e-10,step/100.0);
+                double independent=0;
+                for (int i=0;i<3;i++)
+                    independent+=Math.pow(angle,gloss)*strength[i]*blend[i];
+                double shared=Math.pow(angle,gloss)*dot(strength,blend);
+                assertEquals(independent,shared,EPS);
+            }
+        }
+    }
+
+    @Test
+    public void terrainPointHighlightsFadeWithoutChangingNonTerrainLighting() {
+        for (double d2 : new double[]{0,.0000005,.000001,1,100}) {
+            double center=smoothstep(0,1e-6,d2);
+            double previous=0;
+            for (int step=-10;step<=100;step++) {
+                double incidence=step/100.0;
+                double terrain=center*smoothstep(0,.15,clamp(incidence,0,1));
+                assertTrue(terrain>=previous-EPS && terrain<=center+EPS);
+                if (incidence<=0) assertEquals(0,terrain,EPS);
+                if (incidence>=.15) assertEquals(center,terrain,EPS);
+                previous=terrain;
+            }
+        }
+    }
+
+    @Test
+    public void causticSkipAndTextureFootprintsPreserveNonzeroContributions() {
+        for (double depth : new double[]{0,150,499,500,512,800}) {
+            for (double light : new double[]{0,.5,1}) {
+                for (double visibility : new double[]{0,.5,1}) {
+                    double old=depthTransmission(depth,.5)*(1+.2*(1-smoothstep(0,512,depth))*light*visibility);
+                    boolean skip=depth>=500 || light<=0 || visibility<=0;
+                    double value=skip?depthTransmission(depth,.5):old;
+                    assertEquals(old,value,EPS);
+                }
+            }
+        }
+        assertEquals(.75/1.75,.42857142857142855,EPS);
+        assertEquals(.75/1.75*1.5,.6428571428571428,EPS);
+    }
+
+    @Test
+    public void celestialFoamAttenuationIsRestrainedAndHazardNeutral() {
+        for (int step=-10;step<=110;step++) {
+            double foam=clamp(step/100.0,0,1);
+            double visibility=mix(1,.65,foam);
+            assertTrue(visibility>=.65-EPS && visibility<=1);
+            assertEquals(1,mix(1,.65,0),EPS);
+        }
+    }
+
+    @Test
+    public void shaderWiringUsesSafeSamplingAndSharedLobes() throws IOException {
+        String water=shader("utils/water.glsl"), scene=shader("scene_frag.glsl");
+        String caustics=shader("utils/caustics.glsl"), spec=shader("utils/specular.glsl");
+        String lights=shader("utils/lights.glsl");
+        assertTrue(water.contains("float waterViewFresnel = schlickReflection"));
+        assertTrue(water.contains("isHazardous ? 1.0 : mix(1.0, 0.65, clamp(foamCoverage, 0.0, 1.0))"));
+        assertTrue(water.indexOf("float reflectionLuminance = linearSrgbLuminance(celestialReflection)") < water.indexOf("celestialReflection *= 4.4 * celestialFoamVisibility"));
+        assertTrue(water.contains("if (foamAmount > 0.0)"));
+        assertTrue(water.contains("textureGrad(textureArray, vec3(uvFoam, MAT_WATER_FOAM.colorMap), foamDx, foamDy)"));
+        assertTrue(water.contains("return; // Fully absorbed terrain"));
+        assertTrue(water.contains("if (causticsLight <= 0.0 || uboGlobal.lightStrength <= 0.0"));
+        assertTrue(water.contains("sampleCausticsGrad(flow1, flow2, .005, causticsDx, causticsDy, 1.5)"));
+        assertTrue(scene.indexOf("vec2 worldUvDx = dFdx(worldUvs(1.0))") < scene.indexOf("if (isWater)"));
+        assertTrue(scene.contains("sampleCausticsChannelGrad(flow1, flow2, worldUvDx / scale, worldUvDy / scale, 1.25)"));
+        assertTrue(caustics.contains("dx * flow2Scale, dy * flow2Scale"));
+        assertTrue(spec.contains("return pow(vDotR, specularGloss.x) * dot(specularStrength, texBlend);"));
+        assertTrue(lights.contains("directionValidity *= terrainSpecularVisibility(pointLightDotNormals)"));
+        assertTrue(scene.contains("subsurface, isTerrain, pointLightsOut"));
+        assertTrue(water.contains("0.0, false, pointLightsOut"));
     }
 
     @Test

@@ -25,6 +25,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Verify original image inventory
+        run: python3 tools/check_asset_inventory.py
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:

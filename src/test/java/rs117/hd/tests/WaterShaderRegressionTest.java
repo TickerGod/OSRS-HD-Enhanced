@@ -143,7 +143,7 @@ public class WaterShaderRegressionTest {
 			shader = new String(input.readAllBytes(), StandardCharsets.UTF_8);
 		}
 
-		assertTrue(shader.contains("float waterViewFresnel = pow(1.0 - clamp(abs(viewDotNormals), 0.0, 1.0), 5.0);"));
+		assertTrue(shader.contains("float waterViewFresnel = schlickReflection;"));
 		assertTrue(shader.contains("float waterSpecularViewFactor = mix(0.65, 1.0, waterViewFresnel);"));
 		assertTrue(shader.contains("lightSpecularOut *= waterSpecularViewFactor;"));
 		assertTrue(shader.contains("pointLightsSpecularOut *= waterSpecularViewFactor;"));

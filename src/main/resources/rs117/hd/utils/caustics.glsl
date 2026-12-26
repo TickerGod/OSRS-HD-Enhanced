@@ -31,24 +31,21 @@ float causticsIncidence(float lightDotNormals) {
     return incidence * smoothstep(0.02, 0.35, incidence);
 }
 
-float sampleCausticsChannel(const vec2 flow1, const vec2 flow2) {
+// Explicit texture gradients permit zero-contribution fragments to skip the
+// samples while respecting mip selection in neighboring active fragments.
+float sampleCausticsChannelGrad(vec2 flow1, vec2 flow2, vec2 dx, vec2 dy, float flow2Scale) {
     return min(
-        texture(textureArray, vec3(flow1, MAT_CAUSTICS_MAP.colorMap)).r,
-        texture(textureArray, vec3(flow2, MAT_CAUSTICS_MAP.colorMap)).r
+        textureGrad(textureArray, vec3(flow1, MAT_CAUSTICS_MAP.colorMap), dx, dy).r,
+        textureGrad(textureArray, vec3(flow2, MAT_CAUSTICS_MAP.colorMap), dx * flow2Scale, dy * flow2Scale).r
     );
 }
 
-float sampleCausticsChannel(const vec2 flow1, const vec2 flow2, const vec2 aberration) {
-    return sampleCausticsChannel(flow1 + aberration, flow2 + aberration);
-}
-
-vec3 sampleCaustics(const vec2 flow1, const vec2 flow2, const float aberration) {
-    float r = sampleCausticsChannel(flow1, flow2, aberration * vec2( 1,  1));
-    float g = sampleCausticsChannel(flow1, flow2, aberration * vec2( 1, -1));
-    float b = sampleCausticsChannel(flow1, flow2, aberration * vec2(-1, -1));
+vec3 sampleCausticsGrad(vec2 flow1, vec2 flow2, float aberration, vec2 dx, vec2 dy, float flow2Scale) {
+    vec2 rOffset = aberration * vec2(1, 1);
+    vec2 gOffset = aberration * vec2(1, -1);
+    vec2 bOffset = aberration * vec2(-1, -1);
+    float r = sampleCausticsChannelGrad(flow1 + rOffset, flow2 + rOffset, dx, dy, flow2Scale);
+    float g = sampleCausticsChannelGrad(flow1 + gOffset, flow2 + gOffset, dx, dy, flow2Scale);
+    float b = sampleCausticsChannelGrad(flow1 + bOffset, flow2 + bOffset, dx, dy, flow2Scale);
     return vec3(r, g, b);
-}
-
-vec3 sampleCaustics(const vec2 flow1, const vec2 flow2) {
-    return vec3(sampleCausticsChannel(flow1, flow2));
 }
