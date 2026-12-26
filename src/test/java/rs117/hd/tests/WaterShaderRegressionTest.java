@@ -251,7 +251,9 @@ public class WaterShaderRegressionTest {
 		double cosine = Math.max(0.0, Math.min(1.0, Math.abs(viewDot)));
 		double fresnel = 1.0 - cosine;
 		double f2 = fresnel * fresnel;
-		return Math.max(0.0, Math.min(1.0, baseOpacity + (1.0 - baseOpacity) * f2 * f2 * fresnel));
+		double schlick = f2 * f2 * fresnel;
+		double reflectionAmount = Math.max(0.0, Math.min(1.0, schlick * 1.2));
+		return Math.max(0.0, Math.min(1.0, baseOpacity + (1.0 - baseOpacity) * reflectionAmount));
 	}
 
 	@Test
