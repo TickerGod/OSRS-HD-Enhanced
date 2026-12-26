@@ -36,10 +36,13 @@ vec3 applySkyFog(vec3 color, float transmittance) {
 }
 
 vec3 skyFogGlow(vec3 viewDir, vec3 sunDir, vec3 moonDir, float transmittance) {
+    float boundedTransmittance = clamp(transmittance, 0.0, 1.0);
+    float twilightSunVisibility = skyFogDaylightFactor();
     vec3 glow =
-        uboSky.sunColor * skyFogForwardScatter(dot(viewDir, sunDir)) * 0.08 +
+        uboSky.sunColor * skyFogForwardScatter(dot(viewDir, sunDir)) *
+            twilightSunVisibility * 0.08 +
         uboSky.moonDiskColor * skyFogForwardScatter(dot(viewDir, moonDir)) *
             uboSky.moonIllumination * uboSky.moonVisibility * 0.003;
-    // Attenuate the glow to feel approximately right
-    return glow * (1.0 - transmittance) * sqrt(transmittance);
+    // Attenuate the glow with the bounded optical transmittance.
+    return glow * (1.0 - boundedTransmittance) * sqrt(boundedTransmittance);
 }
