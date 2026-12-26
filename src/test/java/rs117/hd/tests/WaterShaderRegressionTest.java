@@ -68,6 +68,54 @@ public class WaterShaderRegressionTest {
 	}
 
 	@Test
+	public void testShorelineFoamUsesDerivativeAntialiasing() throws IOException {
+		String shader;
+		try (InputStream input = getClass().getResourceAsStream("/rs117/hd/utils/water.glsl")) {
+			assertTrue("water shader resource must be present", input != null);
+			shader = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+		}
+
+		assertTrue(shader.contains("float shorelineWidth = clamp(fwidth(shoreLineMask), 1e-4, 0.05);"));
+		assertTrue(shader.contains("float shorelineCoverage = smoothstep(-shorelineWidth, shorelineWidth, shoreLineMask);"));
+		assertTrue(shader.contains("foamAmount *= shorelineCoverage;"));
+	}
+
+	@Test
+	public void testReferenceShorelineCoverageIsBoundedAndMonotonic() {
+		double previous = 0.0;
+		for (int i = 0; i <= 200; i++) {
+			double mask = -0.05 + i * 0.0005;
+			double coverage = referenceSmoothstep(-0.01, 0.01, mask);
+			assertTrue(coverage >= 0.0 && coverage <= 1.0);
+			assertTrue(coverage + 1e-12 >= previous);
+			previous = coverage;
+		}
+		assertEquals(0.0, referenceSmoothstep(-0.01, 0.01, -0.01), 1e-9);
+		assertEquals(0.5, referenceSmoothstep(-0.01, 0.01, 0.0), 1e-9);
+		assertEquals(1.0, referenceSmoothstep(-0.01, 0.01, 0.01), 1e-9);
+	}
+
+	@Test
+	public void testCausticsOnlyAddLightWhenSurfaceFacesLight() throws IOException {
+		String shader;
+		try (InputStream input = getClass().getResourceAsStream("/rs117/hd/utils/water.glsl")) {
+			assertTrue("water shader resource must be present", input != null);
+			shader = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+		}
+
+		assertTrue(shader.contains("float causticsLight = max(lightDotNormals, 0.0);"));
+		assertTrue(shader.contains("depthMultiplier * causticsLight * uboGlobal.lightStrength"));
+		assertFalse(shader.contains("depthMultiplier * lightDotNormals * uboGlobal.lightStrength"));
+		assertEquals(0.0, Math.max(-0.5, 0.0), 1e-9);
+		assertEquals(0.25, Math.max(0.25, 0.0), 1e-9);
+	}
+
+	private static double referenceSmoothstep(double edge0, double edge1, double value) {
+		double x = Math.max(0.0, Math.min(1.0, (value - edge0) / (edge1 - edge0)));
+		return x * x * (3.0 - 2.0 * x);
+	}
+
+	@Test
 	public void testLitShorelineFoamCompositeIsBounded() throws IOException {
 		String shader;
 		try (InputStream input = getClass().getResourceAsStream("/rs117/hd/utils/water.glsl")) {

@@ -26,7 +26,7 @@ float skyFogTransmittance(float upAmount) {
 
 // Forward lobe of Henyey-Greenstein scattering, normalized to one on-axis.
 float skyFogForwardScatter(float lightDot) {
-    const float anisotropy = 0.85;
+    const float anisotropy = 0.87;
     float denominator = 1.0 + anisotropy * anisotropy - 2.0 * anisotropy * clamp(lightDot, -1.0, 1.0);
     return pow(1.0 - anisotropy, 3.0) / max(denominator * sqrt(denominator), 1e-5);
 }

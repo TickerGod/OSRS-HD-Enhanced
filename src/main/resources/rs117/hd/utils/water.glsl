@@ -240,6 +240,10 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
     // GLSL pow is undefined for negative bases, even with an integer exponent;
     // multiplying a non-negative base preserves the intended clamped cubic.
     float foamAmount = smoothstep(0.0, 0.8, clamp(shoreLineMask, 0.0, 0.8)) * 0.8;
+    // Use screen-space derivatives to soften the foam boundary at sub-pixel shorelines.
+    float shorelineWidth = clamp(fwidth(shoreLineMask), 1e-4, 0.05);
+    float shorelineCoverage = smoothstep(-shorelineWidth, shorelineWidth, shoreLineMask);
+    foamAmount *= shorelineCoverage;
     float foamCurve = max(1.0 - (1.0 - foamAmount) / 0.7, 0.0);
     foamAmount = clamp(foamCurve * foamCurve * foamCurve, 0.0, 1.0) * waterType.hasFoam;
     float opacityFresnel = max(finalFresnel, 1.0 - dot(viewDir, vec3(0, -1, 0)));
@@ -368,6 +372,7 @@ void sampleUnderwater(inout vec3 outputColor, WaterType waterType, float depth, 
         vec3 caustics = sampleCaustics(flow1, flow2, .005);
 
         vec3 causticsColor = uboGlobal.underwaterCausticsColor * uboGlobal.underwaterCausticsStrength;
-        outputColor.rgb *= 1 + caustics * causticsColor * depthMultiplier * lightDotNormals * uboGlobal.lightStrength;
+        float causticsLight = max(lightDotNormals, 0.0);
+        outputColor.rgb *= 1 + caustics * causticsColor * depthMultiplier * causticsLight * uboGlobal.lightStrength;
     }
 }
