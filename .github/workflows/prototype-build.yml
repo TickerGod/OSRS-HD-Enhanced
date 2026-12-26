@@ -40,5 +40,16 @@ jobs:
       - name: Compile and run tests
         run: ./gradlew --no-daemon clean test
 
+      - name: Upload Gradle test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-test-reports
+          path: |
+            build/reports/tests/test/
+            build/test-results/test/
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Assemble plugin
         run: ./gradlew --no-daemon assemble
