@@ -334,7 +334,7 @@ final class JobHandle extends AbstractQueuedSynchronizer {
 		if (worker != null)
 			log.warn("Worker {} stacktrace:\n{}", worker.thread.getName(), getThreadStackTrace(worker.thread));
 
-		JOB_SYSTEM.plugin.stopPlugin();
+		JOB_SYSTEM.stopPluginOnDeadlock();
 		if (JOB_SYSTEM.isWorker())
 			throw new InterruptedException();
 	}
