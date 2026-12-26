@@ -144,6 +144,14 @@ public final class JobSystem {
 		workers = null;
 	}
 
+	void stopPluginOnDeadlock() {
+		if (plugin != null) {
+			plugin.stopPlugin();
+		} else {
+			log.warn("Cannot stop plugin after job-system deadlock because no plugin is attached (standalone/test JobSystem)");
+		}
+	}
+
 	public boolean isWorker() {
 		return threadToWorker.containsKey(Thread.currentThread());
 	}
