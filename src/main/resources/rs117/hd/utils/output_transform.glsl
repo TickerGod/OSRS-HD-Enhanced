@@ -12,8 +12,9 @@ vec3 applyColorAdjustments(vec3 srgb) {
     srgb = clamp(srgb, 0.0, 1.0);
     if (uboGlobal.saturation != 1.0 || uboGlobal.contrast != 1.0) {
         vec3 hsv = srgbToHsv(srgb);
-        hsv.y *= uboGlobal.saturation;
-        hsv.z = 0.5 + (hsv.z - 0.5) * uboGlobal.contrast;
+        // Keep enhanced grading within the representable HSV gamut.
+        hsv.y = clamp(hsv.y * uboGlobal.saturation, 0.0, 1.0);
+        hsv.z = clamp(0.5 + (hsv.z - 0.5) * uboGlobal.contrast, 0.0, 1.0);
         srgb = hsvToSrgb(hsv);
     }
     srgb = colorBlindnessCompensation(srgb);
