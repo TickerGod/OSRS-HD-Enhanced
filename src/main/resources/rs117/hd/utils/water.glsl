@@ -235,10 +235,12 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
 
     vec4 water;
     float shoreLineMask = 1 - dot(fTexBlend, (fAlphaBiasHsl & 127) / 127.f);
-    // Bound the shoreline mask before the cubic curve so malformed or edge-case
-    // blend weights cannot feed a negative base into pow().
+    // Smooth the bounded shoreline mask, then bound the cubic's input.
+    // GLSL pow is undefined for negative bases, even with an integer exponent;
+    // multiplying a non-negative base preserves the intended clamped cubic.
     float foamAmount = smoothstep(0.0, 0.8, clamp(shoreLineMask, 0.0, 0.8)) * 0.8;
-    foamAmount = clamp(pow(1.0 - ((1.0 - foamAmount) / 0.7), 3), 0.0, 1.0) * waterType.hasFoam;
+    float foamCurve = max(1.0 - (1.0 - foamAmount) / 0.7, 0.0);
+    foamAmount = clamp(foamCurve * foamCurve * foamCurve, 0.0, 1.0) * waterType.hasFoam;
     float opacityFresnel = max(finalFresnel, 1.0 - dot(viewDir, vec3(0, -1, 0)));
 
     #if REDUCE_GLARE_INTENSITY

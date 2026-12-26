@@ -34,6 +34,39 @@ public class WaterShaderRegressionTest {
 	}
 
 	@Test
+	public void testShorelineFoamCubicAvoidsUndefinedNegativePowBase() throws IOException {
+		String shader;
+		try (InputStream input = getClass().getResourceAsStream("/rs117/hd/utils/water.glsl")) {
+			assertTrue("water shader resource must be present", input != null);
+			shader = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+		}
+
+		assertTrue(shader.contains("float foamCurve = max(1.0 - (1.0 - foamAmount) / 0.7, 0.0);"));
+		assertTrue(shader.contains("foamAmount = clamp(foamCurve * foamCurve * foamCurve, 0.0, 1.0) * waterType.hasFoam;"));
+		assertFalse(shader.contains("pow(1.0 - ((1.0 - foamAmount) / 0.7), 3)"));
+	}
+
+	@Test
+	public void testReferenceFoamCurveIsBoundedAndMonotonic() {
+		// CPU reference only: checks the intended real-valued cubic, not GPU rendering.
+		double previous = 0.0;
+		for (int i = 0; i <= 3000; i++) {
+			double mask = -1.0 + i / 1000.0;
+			double u = Math.max(0.0, Math.min(0.8, mask)) / 0.8;
+			double smoothed = u * u * (3.0 - 2.0 * u) * 0.8;
+			double input = 1.0 - (1.0 - smoothed) / 0.7;
+			double expected = Math.max(0.0, Math.min(1.0, input * input * input));
+			double safe = Math.max(input, 0.0);
+			double actual = Math.max(0.0, Math.min(1.0, safe * safe * safe));
+			assertTrue(Double.isFinite(actual));
+			assertTrue(actual >= 0.0 && actual <= 1.0);
+			assertTrue(actual + 1e-12 >= previous);
+			assertTrue(Math.abs(actual - expected) < 1e-12);
+			previous = actual;
+		}
+	}
+
+	@Test
 	public void testWaterSpecularUsesViewAngleFresnel() throws IOException {
 		String shader;
 		try (InputStream input = getClass().getResourceAsStream("/rs117/hd/utils/water.glsl")) {
