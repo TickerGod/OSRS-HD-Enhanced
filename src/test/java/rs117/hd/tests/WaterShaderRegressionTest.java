@@ -1,0 +1,29 @@
+package rs117.hd.tests;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import org.junit.Test;
+
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class WaterShaderRegressionTest {
+	@Test
+	public void testFresnelUsesConfiguredWaterTypeOpacity() throws IOException {
+		String shader;
+		try (InputStream input = getClass().getResourceAsStream("/rs117/hd/utils/water.glsl")) {
+			assertTrue("water shader resource must be present", input != null);
+			shader = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+		}
+
+		assertTrue(
+			"Fresnel baseline should come from the selected water type",
+			shader.contains("float baseOpacity = clamp(waterType.baseOpacity, 0.0, 1.0);")
+		);
+		assertFalse(
+			"Fresnel baseline must not silently override authored water opacity",
+			shader.contains("float baseOpacity = 0.4;")
+		);
+	}
+}
