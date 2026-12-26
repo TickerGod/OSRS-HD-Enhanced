@@ -26,12 +26,14 @@ void calculateLight(
     vec3 lightToFrag = light.position.xyz - position;
     float distanceSquared = dot(lightToFrag, lightToFrag);
     float radiusSquared = light.position.w;
-    if (distanceSquared <= radiusSquared) {
-        float attenuation = 1 - sqrt(distanceSquared / radiusSquared);
+    if (radiusSquared > 0.0 && distanceSquared < radiusSquared) {
+        float attenuation = 1 - sqrt(clamp(distanceSquared / radiusSquared, 0.0, 1.0));
         attenuation *= attenuation;
 
         vec3 pointLightColor = light.color.rgb * attenuation;
-        vec3 pointLightDir = normalize(lightToFrag);
+        // The light center has no defined incident direction. Fade directional
+        // terms over a tiny sub-unit neighborhood instead of creating NaNs.
+        vec3 pointLightDir = lightToFrag * inversesqrt(max(distanceSquared, 1e-6));
 
         float pointLightDotNormals = dot(normals, pointLightDir);
         pointLightsOut += pointLightColor * max(pointLightDotNormals, 0.0);
@@ -40,7 +42,9 @@ void calculateLight(
                 pointLightDotNormals, dot(-pointLightDir, viewDir), subsurface);
 
         vec3 pointLightReflectDir = reflect(-pointLightDir, normals);
-        pointLightsSpecularOut += pointLightColor * specular(texBlend, viewDir, pointLightReflectDir, specularGloss, specularStrength);
+        float directionValidity = smoothstep(0.0, 1e-6, distanceSquared);
+        pointLightsSpecularOut += pointLightColor * directionValidity *
+            specular(texBlend, viewDir, pointLightReflectDir, specularGloss, specularStrength);
     }
 }
 

@@ -67,7 +67,7 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
     n1 = -vec3((n1.x * 2 - 1) * waterType.normalStrength, n1.z, (n1.y * 2 - 1) * waterType.normalStrength);
     n2 = -vec3((n2.x * 2 - 1) * waterType.normalStrength, n2.z, (n2.y * 2 - 1) * waterType.normalStrength);
     n3 = -vec3((n3.x * 2 - 1) * waterType.normalStrength, n3.z, (n3.y * 2 - 1) * waterType.normalStrength);
-    vec3 normals = normalize(n1 + n2 + n3);
+    vec3 normals = normalizeOrFallback(n1 + n2 + n3, vec3(0, -1, 0));
 
     float lightDotNormals = dot(normals, uboGlobal.lightDir);
     float downDotNormals = -normals.y;
@@ -165,16 +165,19 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
         // Resolve that slope limit, then approach it smoothly instead of pinning rays
         // to the horizon. This also keeps the normal facing an above-water camera.
         float viewElevation = -viewDir.y;
-        if (viewElevation > 0.0) {
+        if (viewElevation > 0.0 && -n.y > 1e-6) {
             float towardCamera = dot(n.xz, viewDir.xz);
-            float slopeLimitRatio = sqrt(towardCamera * towardCamera + viewElevation * viewElevation * dot(n.xz, n.xz)) - towardCamera;
-            slopeLimitRatio /= viewElevation * -n.y;
-            n.xz *= inversesqrt(1.0 + slopeLimitRatio * slopeLimitRatio);
+            float slopeLimit = max(sqrt(towardCamera * towardCamera +
+                viewElevation * viewElevation * dot(n.xz, n.xz)) - towardCamera, 0.0);
+            // Algebraically equivalent to 1/sqrt(1 + ratio^2), without
+            // dividing by a vanishing view elevation or squaring a huge ratio.
+            float vertical = viewElevation * -n.y;
+            n.xz *= vertical / max(length(vec2(vertical, slopeLimit)), 1e-12);
         } else {
             n = vec3(0, -1, 0);
         }
-        n = normalize(n);
-        vec3 skyNormal = normalize(normals * vec3(0.2, 1, 0.2));
+        n = normalizeOrFallback(n, vec3(0, -1, 0));
+        vec3 skyNormal = normalizeOrFallback(normals * vec3(0.2, 1, 0.2), vec3(0, -1, 0));
         vec3 skyViewDir = reflect(-viewDir, skyNormal);
         vec3 diskViewDir = reflect(-viewDir, n);
         // Reduce only nebula emission to suit the deliberately strong legacy reflection.
@@ -240,13 +243,15 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
     // GLSL pow is undefined for negative bases, even with an integer exponent;
     // multiplying a non-negative base preserves the intended clamped cubic.
     float foamAmount = smoothstep(0.0, 0.8, clamp(shoreLineMask, 0.0, 0.8)) * 0.8;
-    // Use screen-space derivatives to soften the foam boundary at sub-pixel shorelines.
-    float shorelineWidth = clamp(fwidth(shoreLineMask), 1e-4, 0.05);
-    float shorelineCoverage = smoothstep(-shorelineWidth, shorelineWidth, shoreLineMask);
-    foamAmount *= shorelineCoverage;
+    // The cubic actually starts at foamAmount = 0.3, not at mask = 0.
+    // Fade the inside of that contour by one bounded pixel footprint;
+    // never extend the authored foam coverage into open water.
+    float shorelineWidth = clamp(fwidth(foamAmount), 1e-4, 0.05);
+    float shorelineCoverage = smoothstep(0.0, shorelineWidth, foamAmount - 0.3);
     float foamCurve = max(1.0 - (1.0 - foamAmount) / 0.7, 0.0);
     foamAmount = clamp(foamCurve * foamCurve * foamCurve, 0.0, 1.0) * waterType.hasFoam;
-    float opacityFresnel = max(finalFresnel, 1.0 - dot(viewDir, vec3(0, -1, 0)));
+    foamAmount *= shorelineCoverage;
+    float opacityFresnel = max(finalFresnel, 1.0 - clamp(-viewDir.y, 0.0, 1.0));
 
     #if REDUCE_GLARE_INTENSITY
     // With glare reduction enabled, first evaluate the glare-free baseline, then the normal water.
@@ -294,7 +299,10 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
         vec3 specularComposite = mix(directionalSpecular, vec3(0.0), litFoamAmount);
         baseColor += pointLightsSpecularOut + directionalSpecular / 3;
 
-        float alpha = max(waterType.baseOpacity, max(litFoamAmount, max(opacityFresnel, length(specularComposite / 3))));
+        // The same bounded alpha is used for both blending and flat-water color.
+        // HDR highlights must not extrapolate the authored depth/surface tint.
+        float alpha = clamp(max(baseOpacity, max(litFoamAmount, max(opacityFresnel,
+            length(specularComposite / 3)))), 0.0, 1.0);
 
         if (waterType.isFlat) {
             baseColor = mix(waterType.depthColor, baseColor, alpha);
@@ -332,7 +340,7 @@ vec4 sampleWater(int waterTypeIndex, vec3 viewDir) {
     #if REDUCE_GLARE_INTENSITY
         water.rgb = linearToSrgb(reduceGlare(srgbToLinear(water.rgb), srgbToLinear(waterWithoutGlare.rgb)));
         // Undo the reflection's opacity boost as it is suppressed, too.
-        water.a = mix(waterWithoutGlare.a, water.a, uboGlobal.glareIntensity);
+        water.a = mix(waterWithoutGlare.a, water.a, clamp(uboGlobal.glareIntensity, 0.0, 1.0));
     #endif
     return water;
 }
@@ -343,15 +351,17 @@ void sampleUnderwater(inout vec3 outputColor, WaterType waterType, float depth, 
     // underwater terrain
     float lowestColorLevel = 500;
     float midColorLevel = 150;
-    float surfaceLevel = IN.position.y - depth; // e.g. -1600
 
     float boundedDepth = max(depth, 0.0);
     if (boundedDepth < midColorLevel) {
         float shallowDepthBlend = smoothstep(0.0, midColorLevel, boundedDepth);
-        outputColor *= mix(vec3(1), waterType.depthColor, shallowDepthBlend);
+        // A small optical-depth correction darkens the transition without
+        // changing the surface or authored mid-depth color, or exposing terrain.
+        float absorption = shallowDepthBlend + 0.25 * shallowDepthBlend * (1.0 - shallowDepthBlend);
+        outputColor *= mix(vec3(1), clamp(waterType.depthColor, 0.0, 1.0), absorption);
     } else if (boundedDepth < lowestColorLevel) {
         float deepDepthBlend = smoothstep(midColorLevel, lowestColorLevel, boundedDepth);
-        outputColor *= mix(waterType.depthColor, vec3(0), deepDepthBlend);
+        outputColor *= mix(clamp(waterType.depthColor, 0.0, 1.0), vec3(0), deepDepthBlend);
     } else {
         outputColor = vec3(0);
     }
@@ -372,7 +382,7 @@ void sampleUnderwater(inout vec3 outputColor, WaterType waterType, float depth, 
         vec3 caustics = sampleCaustics(flow1, flow2, .005);
 
         vec3 causticsColor = uboGlobal.underwaterCausticsColor * uboGlobal.underwaterCausticsStrength;
-        float causticsLight = smoothstep(0.02, 0.35, max(lightDotNormals, 0.0));
+        float causticsLight = causticsIncidence(lightDotNormals);
         outputColor.rgb *= 1 + caustics * causticsColor * depthMultiplier * causticsLight * uboGlobal.lightStrength;
     }
 }

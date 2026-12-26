@@ -108,8 +108,8 @@ void main() {
 
     vec3 downDir = vec3(0, -1, 0);
     // View & light directions are from the fragment to the camera/light
-    vec3 viewDir = normalize(uboGlobal.cameraPos - IN.position);
-    vec3 flatNormal = normalize(cross(dFdx(IN.position), dFdy(IN.position)));
+    vec3 viewDir = normalizeOrFallback(uboGlobal.cameraPos - IN.position, downDir);
+    vec3 flatNormal = normalizeOrFallback(cross(dFdx(IN.position), dFdy(IN.position)), downDir);
 
     bool identicalMaterials = !isTerrain || (
         ((fMaterialData[0] ^ fMaterialData[1] | (fMaterialData[0] ^ fMaterialData[2]))
@@ -207,7 +207,7 @@ void main() {
         #if FLAT_SHADING
             N = flatNormal;
         #else
-            N = normalize(IN.normal);
+            N = normalizeOrFallback(IN.normal, flatNormal);
         #endif
         if (isSquashed)
             N = vec3(0, -1, 0);
@@ -298,28 +298,14 @@ void main() {
         int underlayCount = isUnderlay[0] + isUnderlay[1] + isUnderlay[2];
 
         // calculate blend amounts for overlay and underlay vertices
-        vec3 underlayBlend = fTexBlend * isUnderlay;
-        vec3 overlayBlend = fTexBlend * isOverlay;
+        vec3 materialBlend = isTerrain ? normalizedLayerWeights(fTexBlend, vec3(1.0)) : fTexBlend;
+        vec3 underlayBlend = materialBlend;
+        vec3 overlayBlend = materialBlend;
 
-        if (underlayCount == 0 || overlayCount == 0) {
-            // if a tile has all overlay or underlay vertices,
-            // use the default blend
-
-            underlayBlend = fTexBlend;
-            overlayBlend = fTexBlend;
-        } else {
-            // if there's a mix of overlay and underlay vertices,
-            // calculate custom blends for each 'layer'
-
-            float underlayBlendMultiplier = 1.0 / (underlayBlend[0] + underlayBlend[1] + underlayBlend[2]);
-            // adjust back to 1.0 total
-            underlayBlend *= underlayBlendMultiplier;
-            underlayBlend = clamp(underlayBlend, 0, 1);
-
-            float overlayBlendMultiplier = 1.0 / (overlayBlend[0] + overlayBlend[1] + overlayBlend[2]);
-            // adjust back to 1.0 total
-            overlayBlend *= overlayBlendMultiplier;
-            overlayBlend = clamp(overlayBlend, 0, 1);
+        if (underlayCount > 0 && overlayCount > 0) {
+            // Avoid 0/0 and negative extrapolation at terrain layer boundaries.
+            underlayBlend = normalizedLayerWeights(materialBlend, vec3(isUnderlay));
+            overlayBlend = normalizedLayerWeights(materialBlend, vec3(isOverlay));
         }
 
         // get fragment colors by combining vertex colors and texture samples
@@ -345,7 +331,7 @@ void main() {
                 invert = false;
             }
 
-            float result = dot(fTexBlend, isPrimary);
+            float result = dot(materialBlend, vec3(isPrimary));
             if (invert)
                 result = 1 - result;
 
@@ -363,11 +349,11 @@ void main() {
             mat3 TBN = cotangent_frame(N, IN.position, IN.uv * -1.0);
             vec3 n1 = sampleNormalMap(material1, uv1, TBN);
             if (identicalMaterials) {
-                normals = normalize(n1);
+                normals = normalizeOrFallback(n1, N);
             } else {
                 vec3 n2 = sampleNormalMap(material2, uv2, TBN);
                 vec3 n3 = sampleNormalMap(material3, uv3, TBN);
-                normals = normalize(n1 * fTexBlend.x + n2 * fTexBlend.y + n3 * fTexBlend.z);
+                normals = normalizeOrFallback(n1 * materialBlend.x + n2 * materialBlend.y + n3 * materialBlend.z, N);
             }
         }
 
@@ -415,7 +401,7 @@ void main() {
                 clamp((1 - baseColor3.a) * 2, 0, 1)
             );
         }
-        float combinedSpecularStrength = dot(vSpecularStrength, fTexBlend);
+        float combinedSpecularStrength = dot(vSpecularStrength, materialBlend);
 
 
         // calculate lighting
@@ -427,13 +413,13 @@ void main() {
             texture(textureArray, vec3(uv1, material1.ambientOcclusionMap)).r;
         if (!identicalMaterials) {
             aoFactor =
-                fTexBlend.x * aoFactor +
-                fTexBlend.y * (material2.ambientOcclusionMap == -1 ? 1 :
+                materialBlend.x * aoFactor +
+                materialBlend.y * (material2.ambientOcclusionMap == -1 ? 1 :
                     texture(textureArray, vec3(uv2, material2.ambientOcclusionMap)).r) +
-                fTexBlend.z * (material3.ambientOcclusionMap == -1 ? 1 :
+                materialBlend.z * (material3.ambientOcclusionMap == -1 ? 1 :
                     texture(textureArray, vec3(uv3, material3.ambientOcclusionMap)).r);
         }
-        ambientLightOut *= aoFactor;
+        ambientLightOut *= clamp(aoFactor, 0.0, 1.0);
 
         // directional light
         vec3 dirLightColor = uboGlobal.lightColor * uboGlobal.lightStrength;
@@ -452,7 +438,8 @@ void main() {
             vec3 caustics = sampleCaustics(flow1, flow2) * 2;
 
             vec3 causticsColor = uboGlobal.underwaterCausticsColor * uboGlobal.underwaterCausticsStrength;
-            dirLightColor += caustics * causticsColor * lightDotNormals * pow(uboGlobal.lightStrength, 1.5);
+            dirLightColor += caustics * causticsColor * causticsIncidence(lightDotNormals) *
+                pow(max(uboGlobal.lightStrength, 0.0), 1.5);
         }
 
         // apply shadows
@@ -463,20 +450,23 @@ void main() {
 
         // directional light specular
         vec3 lightReflectDir = reflect(-uboGlobal.lightDir, normals);
-        vec3 lightSpecularOut = lightColor * specular(fTexBlend, viewDir, lightReflectDir, vSpecularGloss, vSpecularStrength);
+        vec3 lightSpecularOut = lightColor * specular(materialBlend, viewDir, lightReflectDir, vSpecularGloss, vSpecularStrength);
 
         // point lights
         vec3 pointLightsOut = vec3(0);
         vec3 pointLightsSpecularOut = vec3(0);
         float subsurface = material1.subsurface;
-        calculateLighting(IN.position, normals, viewDir, fTexBlend, vSpecularGloss, vSpecularStrength,
+        calculateLighting(IN.position, normals, viewDir, materialBlend, vSpecularGloss, vSpecularStrength,
             subsurface, pointLightsOut, pointLightsSpecularOut);
 
         // sky light
         vec3 skyLightColor = uboGlobal.fogColor;
         float skyLightStrength = 0.5;
         float skyDotNormals = downDotNormals;
-        vec3 skyLightOut = max(skyDotNormals, 0.0) * skyLightColor * skyLightStrength;
+        // Terrain AO already attenuates ambient light; apply a restrained share
+        // to diffuse sky light so crevices are not washed out. No AO map is neutral.
+        float skyOcclusion = isTerrain ? mix(1.0, clamp(aoFactor, 0.0, 1.0), 0.35) : 1.0;
+        vec3 skyLightOut = max(skyDotNormals, 0.0) * skyLightColor * skyLightStrength * skyOcclusion;
 
 
         // lightning
@@ -513,7 +503,7 @@ void main() {
                 return;
         #endif
 
-        float unlit = dot(fTexBlend, vec3(
+        float unlit = dot(materialBlend, vec3(
             getMaterialIsUnlit(material1),
             getMaterialIsUnlit(material2),
             getMaterialIsUnlit(material3)

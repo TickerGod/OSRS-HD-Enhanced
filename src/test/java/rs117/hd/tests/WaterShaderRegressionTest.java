@@ -75,8 +75,8 @@ public class WaterShaderRegressionTest {
 			shader = new String(input.readAllBytes(), StandardCharsets.UTF_8);
 		}
 
-		assertTrue(shader.contains("float shorelineWidth = clamp(fwidth(shoreLineMask), 1e-4, 0.05);"));
-		assertTrue(shader.contains("float shorelineCoverage = smoothstep(-shorelineWidth, shorelineWidth, shoreLineMask);"));
+		assertTrue(shader.contains("float shorelineWidth = clamp(fwidth(foamAmount), 1e-4, 0.05);"));
+		assertTrue(shader.contains("float shorelineCoverage = smoothstep(0.0, shorelineWidth, foamAmount - 0.3);"));
 		assertTrue(shader.contains("foamAmount *= shorelineCoverage;"));
 	}
 
@@ -85,14 +85,14 @@ public class WaterShaderRegressionTest {
 		double previous = 0.0;
 		for (int i = 0; i <= 200; i++) {
 			double mask = -0.05 + i * 0.0005;
-			double coverage = referenceSmoothstep(-0.01, 0.01, mask);
+			double coverage = referenceSmoothstep(0.0, 0.01, mask);
 			assertTrue(coverage >= 0.0 && coverage <= 1.0);
 			assertTrue(coverage + 1e-12 >= previous);
 			previous = coverage;
 		}
-		assertEquals(0.0, referenceSmoothstep(-0.01, 0.01, -0.01), 1e-9);
-		assertEquals(0.5, referenceSmoothstep(-0.01, 0.01, 0.0), 1e-9);
-		assertEquals(1.0, referenceSmoothstep(-0.01, 0.01, 0.01), 1e-9);
+		assertEquals(0.0, referenceSmoothstep(0.0, 0.01, 0.0), 1e-9);
+		assertEquals(0.5, referenceSmoothstep(0.0, 0.01, 0.005), 1e-9);
+		assertEquals(1.0, referenceSmoothstep(0.0, 0.01, 0.01), 1e-9);
 	}
 
 	@Test
@@ -103,17 +103,19 @@ public class WaterShaderRegressionTest {
 			shader = new String(input.readAllBytes(), StandardCharsets.UTF_8);
 		}
 
-		assertTrue(shader.contains("float causticsLight = smoothstep(0.02, 0.35, max(lightDotNormals, 0.0));"));
+		assertTrue(shader.contains("float causticsLight = causticsIncidence(lightDotNormals);"));
 		assertTrue(shader.contains("depthMultiplier * causticsLight * uboGlobal.lightStrength"));
 		assertFalse(shader.contains("depthMultiplier * lightDotNormals * uboGlobal.lightStrength"));
 		assertEquals(0.0, referenceCausticsLight(-0.5), 1e-9);
 		assertEquals(0.0, referenceCausticsLight(0.02), 1e-9);
-		assertEquals(0.5, referenceCausticsLight(0.185), 1e-9);
-		assertEquals(1.0, referenceCausticsLight(0.35), 1e-9);
+		assertEquals(0.0925, referenceCausticsLight(0.185), 1e-9);
+		assertEquals(0.35, referenceCausticsLight(0.35), 1e-9);
+		assertEquals(1.0, referenceCausticsLight(1.0), 1e-9);
 	}
 
 	private static double referenceCausticsLight(double lightDotNormals) {
-		return referenceSmoothstep(0.02, 0.35, Math.max(lightDotNormals, 0.0));
+		double incidence = Math.max(0.0, Math.min(1.0, lightDotNormals));
+		return incidence * referenceSmoothstep(0.02, 0.35, incidence);
 	}
 
 	private static double referenceSmoothstep(double edge0, double edge1, double value) {

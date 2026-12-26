@@ -71,6 +71,22 @@ vec3 safe_normalize(vec3 v) {
     return r;
 }
 
+// Use a known unit normal for degenerate geometry or a cancelled normal blend.
+vec3 normalizeOrFallback(vec3 value, vec3 fallbackNormal) {
+    float lengthSquared = dot(value, value);
+    return lengthSquared > 1e-12 ? value * inversesqrt(lengthSquared) : fallbackNormal;
+}
+
+// Normalize only the vertices belonging to a material layer. At a triangle
+// edge the entire layer can have zero interpolation weight; its color is then
+// immaterial, but must remain finite because it is still an operand of mix().
+vec3 normalizedLayerWeights(vec3 weights, vec3 layerMask) {
+    vec3 layerWeights = max(weights, vec3(0.0)) * layerMask;
+    float weightSum = dot(layerWeights, vec3(1.0));
+    return weightSum > 1e-8 ? layerWeights / weightSum :
+        layerMask / max(dot(layerMask, vec3(1.0)), 1.0);
+}
+
 float unpackHalfFloat(uint h) {
     uint sign = (h >> 15u) & 0x1u;
     uint exponent = (h >> 10u) & 0x1Fu;
@@ -251,7 +267,9 @@ void undoVanillaShading(inout int hsl, vec3 unrotatedNormal) {
         vec3 B = a * duvdx.y + b * duvdy.y;
 
         // construct a scale-invariant frame
-        float invmax = inversesqrt(max(dot(T, T), dot(B, B)));
+        // Degenerate UVs have no tangent basis; retain the geometric normal.
+        float frameLengthSquared = max(dot(T, T), dot(B, B));
+        float invmax = frameLengthSquared > 1e-12 ? inversesqrt(frameLengthSquared) : 0.0;
         return mat3(T * invmax, B * invmax, N);
     }
 #endif

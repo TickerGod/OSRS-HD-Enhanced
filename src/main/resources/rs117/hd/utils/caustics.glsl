@@ -24,6 +24,13 @@
  */
 #include <uniforms/materials.glsl>
 
+// A grazing/back-facing surface receives little or no projected caustic
+// energy. Retain Lambert incidence instead of saturating early at 0.35.
+float causticsIncidence(float lightDotNormals) {
+    float incidence = clamp(lightDotNormals, 0.0, 1.0);
+    return incidence * smoothstep(0.02, 0.35, incidence);
+}
+
 float sampleCausticsChannel(const vec2 flow1, const vec2 flow2) {
     return min(
         texture(textureArray, vec3(flow1, MAT_CAUSTICS_MAP.colorMap)).r,

@@ -1,0 +1,286 @@
+package rs117.hd.tests;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import org.junit.Test;
+
+import static org.junit.Assert.*;
+
+// CPU references and shader wiring assertions. These do not replace a GPU render test.
+public class RenderingBoundaryRegressionTest {
+    private static final double EPS = 1e-9;
+
+    private static String shader(String path) throws IOException {
+        try (InputStream input = RenderingBoundaryRegressionTest.class.getResourceAsStream("/rs117/hd/" + path)) {
+            assertNotNull(path, input);
+            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static double clamp(double x, double min, double max) {
+        return Math.max(min, Math.min(max, x));
+    }
+
+    private static double smoothstep(double low, double high, double x) {
+        double t = clamp((x - low) / (high - low), 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+
+    private static double mix(double a, double b, double t) {
+        return a * (1 - t) + b * t;
+    }
+
+    private static double dot(double[] a, double[] b) {
+        return a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+    }
+
+    private static double[] layerWeights(double[] weights, double[] mask) {
+        double[] result = new double[3];
+        double sum = 0;
+        double maskSum = 0;
+        for (int i = 0; i < 3; i++) {
+            result[i] = Math.max(weights[i], 0) * mask[i];
+            sum += result[i];
+            maskSum += mask[i];
+        }
+        for (int i = 0; i < 3; i++)
+            result[i] = sum > 1e-8 ? result[i] / sum : mask[i] / Math.max(maskSum, 1);
+        return result;
+    }
+
+    @Test
+    public void materialLayerWeightsStayFiniteAtTriangleVerticesAndMsaaEdges() {
+        double[] mask = {0, 1, 1};
+        assertArrayEquals(new double[]{0, .5, .5}, layerWeights(new double[]{1, 0, 0}, mask), EPS);
+        assertArrayEquals(new double[]{0, .25, .75}, layerWeights(new double[]{.2, .2, .6}, mask), EPS);
+        assertArrayEquals(new double[]{0, 0, 1}, layerWeights(new double[]{.9, -.01, .11}, mask), EPS);
+        for (int i = 0; i <= 100; i++) {
+            for (int j = 0; j <= 100 - i; j++) {
+                double[] bary = {i / 100.0, j / 100.0, (100 - i - j) / 100.0};
+                for (int bits = 1; bits < 8; bits++) {
+                    double[] layer = {bits & 1, (bits >> 1) & 1, (bits >> 2) & 1};
+                    double[] weights = layerWeights(bary, layer);
+                    assertEquals(1, weights[0] + weights[1] + weights[2], EPS);
+                    for (int k = 0; k < 3; k++) {
+                        assertTrue(Double.isFinite(weights[k]));
+                        assertTrue(weights[k] >= 0 && weights[k] <= layer[k]);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    public void terrainLayerFallbackDoesNotAlterVisibleVertexForAnyOverlayAssignment() {
+        for (int bits = 1; bits < 7; bits++) {
+            double[] overlay = {bits & 1, (bits >> 1) & 1, (bits >> 2) & 1};
+            double[] underlay = {1-overlay[0], 1-overlay[1], 1-overlay[2]};
+            double[] colors = {.2, .5, .9};
+            for (int v = 0; v < 3; v++) {
+                double[] bary = new double[3];
+                bary[v] = 1;
+                double mix = clamp(dot(bary, overlay) * 2 - 1, 0, 1);
+                double color = mix(dot(colors, layerWeights(bary, underlay)), dot(colors, layerWeights(bary, overlay)), mix);
+                assertEquals(colors[v], color, EPS);
+            }
+        }
+    }
+
+    private static double[] normalized(double[] x, double[] fallback) {
+        double l2 = dot(x, x);
+        if (l2 <= 1e-12) return fallback;
+        double length = Math.sqrt(l2);
+        return new double[]{x[0]/length, x[1]/length, x[2]/length};
+    }
+
+    @Test
+    public void degenerateNormalUsesGeometricFallbackAndValidNormalsRemainUnitLength() {
+        double[] down = {0, -1, 0};
+        assertArrayEquals(down, normalized(new double[]{0, 0, 0}, down), EPS);
+        assertArrayEquals(down, normalized(new double[]{1e-8, 0, -1e-8}, down), EPS);
+        double[] n = normalized(new double[]{3, -4, 0}, down);
+        assertArrayEquals(new double[]{.6, -.8, 0}, n, EPS);
+        assertEquals(1, dot(n, n), EPS);
+    }
+
+    private static double compression(double x, double y, double z, double vx, double vy, double vz) {
+        double toward = x*vx + z*vz;
+        double v = -vy;
+        double vertical = v * -y;
+        double limit = Math.max(Math.sqrt(toward*toward + v*v*(x*x+z*z)) - toward, 0);
+        return vertical / Math.max(Math.hypot(vertical, limit), 1e-12);
+    }
+
+    @Test
+    public void reflectionSlopeCompressionMatchesOriginalForOrdinaryViews() {
+        for (double elevation : new double[]{.001, .05, .25, .8, 1}) {
+            double vx = Math.sqrt(1-elevation*elevation);
+            for (double x : new double[]{-.7, -.2, 0, .2, .7}) {
+                double y = -.16, z = .3;
+                double toward = x * vx;
+                double ratio = (Math.sqrt(toward*toward + elevation*elevation*(x*x+z*z)) - toward) / (elevation * -y);
+                double old = 1 / Math.sqrt(1 + ratio*ratio);
+                assertEquals(old, compression(x, y, z, vx, -elevation, 0), EPS);
+            }
+        }
+    }
+
+    @Test
+    public void reflectedDiskRayRemainsAboveWaterAtGrazingAngles() {
+        for (double elevation : new double[]{1e-9, 1e-6, .01, .25, .8, 1}) {
+            double vx = Math.sqrt(1-elevation*elevation);
+            double[] view = {vx, -elevation, 0};
+            for (double x : new double[]{-1, -.25, 0, .25, 1}) {
+                for (double z : new double[]{-1, 0, 1}) {
+                    double scale = compression(x, -.16, z, vx, -elevation, 0);
+                    assertTrue(Double.isFinite(scale) && scale >= 0 && scale <= 1);
+                    double[] n = normalized(new double[]{x*scale, -.16, z*scale}, new double[]{0,-1,0});
+                    double reflectedY = -view[1] + 2 * dot(view, n) * n[1];
+                    assertTrue("disk reflection must not point below the plane", reflectedY <= EPS);
+                }
+            }
+        }
+    }
+
+    @Test
+    public void opacityIsBoundedEvenWithHdrSpecularAndFlatWater() {
+        for (double base : new double[]{0, .4, .75, 1}) {
+            for (double viewY : new double[]{-1, -.5, 0, .5, 1}) {
+                double opacityFresnel = Math.max(base, 1-clamp(-viewY, 0, 1));
+                for (double specular : new double[]{0, .25, 1, 10, 1000}) {
+                    double alpha = clamp(Math.max(base, Math.max(.2, Math.max(opacityFresnel, specular/3))), 0, 1);
+                    assertTrue(alpha >= base && alpha <= 1);
+                    double flatColor = mix(.2, .8, alpha);
+                    assertTrue(flatColor >= .2-EPS && flatColor <= .8+EPS);
+                    if (specular >= 3) assertEquals(1, alpha, EPS);
+                }
+            }
+        }
+    }
+
+    @Test
+    public void shorelineAntialiasingOnlyAttenuatesInsideActualFoamContour() {
+        for (double width : new double[]{.0001, .01, .05}) {
+            double previous = 0;
+            for (int i = 0; i <= 1000; i++) {
+                double shape = smoothstep(0, .8, i / 1000.0) * .8;
+                double curve = Math.max(1 - (1-shape)/.7, 0);
+                double old = curve*curve*curve;
+                double coverage = smoothstep(0, width, shape-.3);
+                double foam = old * coverage;
+                assertTrue(foam >= previous-EPS && foam <= old+EPS);
+                if (shape <= .3) assertEquals(0, foam, EPS);
+                if (shape >= .3+width) assertEquals(old, foam, EPS);
+                previous = foam;
+            }
+        }
+        assertEquals(.5, smoothstep(0, .05, .025), EPS);
+    }
+
+    private static double depthTransmission(double depth, double tint) {
+        double d = Math.max(depth, 0);
+        if (d < 150) {
+            double t = smoothstep(0,150,d);
+            return mix(1, tint, t + .25*t*(1-t));
+        }
+        return mix(tint, 0, smoothstep(150,500,d));
+    }
+
+    @Test
+    public void underwaterAbsorptionPreservesAuthoredEndpointsAndNeverIncreasesVisibility() {
+        for (double tint : new double[]{0, .1, .4, .75, 1}) {
+            assertEquals(1, depthTransmission(-10,tint), EPS);
+            assertEquals(1, depthTransmission(0,tint), EPS);
+            assertEquals(tint, depthTransmission(150,tint), EPS);
+            assertEquals(0, depthTransmission(500,tint), EPS);
+            assertEquals(0, depthTransmission(800,tint), EPS);
+            assertEquals(tint, depthTransmission(150-1e-4,tint), EPS);
+            assertEquals(tint, depthTransmission(150+1e-4,tint), EPS);
+            double previous = 1;
+            for (int d=0; d<=600; d++) {
+                double result = depthTransmission(d,tint);
+                double old = d<150 ? mix(1,tint,smoothstep(0,150,d)) : mix(tint,0,smoothstep(150,500,d));
+                assertTrue(result >= 0 && result <= previous+EPS && result <= old+EPS);
+                previous = result;
+            }
+        }
+    }
+
+    @Test
+    public void causticsAreLambertBoundedAndNeverDarkenBackFacingSurfaces() {
+        double previous = 0;
+        for (int i=-100; i<=200; i++) {
+            double incidence = clamp(i/100.0,0,1);
+            double result = incidence * smoothstep(.02,.35,incidence);
+            assertTrue(result >= previous-EPS && result <= incidence+EPS);
+            if (i<=2) assertEquals(0,result,EPS);
+            if (i>=35) assertEquals(incidence,result,EPS);
+            previous = result;
+        }
+    }
+
+    private static double attenuation(double distanceSquared, double radiusSquared) {
+        if (!(radiusSquared > 0 && distanceSquared < radiusSquared)) return 0;
+        double x = 1-Math.sqrt(clamp(distanceSquared/radiusSquared,0,1));
+        return x*x;
+    }
+
+    @Test
+    public void pointLightAttenuationIsFiniteAtCenterAndDisabledRadius() {
+        assertEquals(0, attenuation(0,0), EPS);
+        assertEquals(0, attenuation(0,-1), EPS);
+        assertEquals(1, attenuation(0,100), EPS);
+        assertEquals(.25, attenuation(25,100), EPS);
+        assertEquals(0, attenuation(100,100), EPS);
+        assertEquals(0, attenuation(101,100), EPS);
+        double prev=1;
+        for (int i=0; i<=100; i++) {
+            double value=attenuation(i,100);
+            assertTrue(Double.isFinite(value) && value>=0 && value<=prev+EPS);
+            prev=value;
+        }
+        assertEquals(0, smoothstep(0,1e-6,0), EPS);
+        assertEquals(1, smoothstep(0,1e-6,1e-6), EPS);
+    }
+
+    @Test
+    public void terrainSkyOcclusionIsNeutralWithoutAoAndNeverAddsLight() {
+        assertEquals(1, mix(1,1,.35), EPS);
+        assertEquals(.65, mix(1,0,.35), EPS);
+        assertEquals(.825, mix(1,.5,.35), EPS);
+        double previous = .65;
+        for (int i=-10;i<=110;i++) {
+            double sky = mix(1,clamp(i/100.0,0,1),.35);
+            assertTrue(sky >= previous-EPS && sky <= 1 && sky >= .65-EPS);
+            previous = sky;
+        }
+    }
+
+    @Test
+    public void shaderWiringUsesBoundedRenderingPaths() throws IOException {
+        String misc=shader("utils/misc.glsl"), scene=shader("scene_frag.glsl");
+        String water=shader("utils/water.glsl"), lights=shader("utils/lights.glsl");
+        String caustics=shader("utils/caustics.glsl");
+        assertTrue(misc.contains("weightSum > 1e-8 ? layerWeights / weightSum"));
+        assertTrue(misc.contains("frameLengthSquared > 1e-12 ? inversesqrt(frameLengthSquared) : 0.0"));
+        assertTrue(scene.contains("normalizedLayerWeights(materialBlend, vec3(isUnderlay))"));
+        assertTrue(scene.contains("normalizedLayerWeights(materialBlend, vec3(isOverlay))"));
+        assertTrue(scene.contains("ambientLightOut *= clamp(aoFactor, 0.0, 1.0)"));
+        assertTrue(scene.contains("isTerrain ? mix(1.0, clamp(aoFactor, 0.0, 1.0), 0.35) : 1.0"));
+        assertTrue(scene.contains("skyLightStrength * skyOcclusion"));
+        assertTrue(scene.contains("normalizeOrFallback(n1 * materialBlend.x"));
+        assertTrue(water.contains("vertical / max(length(vec2(vertical, slopeLimit)), 1e-12)"));
+        assertTrue(water.contains("normalizeOrFallback(n1 + n2 + n3"));
+        int alphaClamp = water.indexOf("float alpha = clamp(max(baseOpacity");
+        assertTrue(alphaClamp >= 0 && alphaClamp < water.indexOf("if (waterType.isFlat)"));
+        assertTrue(water.contains("float absorption = shallowDepthBlend + 0.25 * shallowDepthBlend * (1.0 - shallowDepthBlend)"));
+        assertTrue(water.contains("clamp(uboGlobal.glareIntensity, 0.0, 1.0)"));
+        assertTrue(water.contains("causticsIncidence(lightDotNormals)"));
+        assertTrue(scene.contains("causticsIncidence(lightDotNormals)"));
+        assertTrue(caustics.contains("return incidence * smoothstep(0.02, 0.35, incidence)"));
+        assertTrue(lights.contains("radiusSquared > 0.0 && distanceSquared < radiusSquared"));
+        assertTrue(lights.contains("inversesqrt(max(distanceSquared, 1e-6))"));
+        assertTrue(lights.contains("pointLightColor * directionValidity"));
+    }
+}
