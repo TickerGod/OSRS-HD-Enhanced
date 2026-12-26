@@ -116,7 +116,7 @@ public class JobSystemTests {
 				.queue());
 		}
 
-		// Wait for all tasks to complete
+		// Low-priority jobs are queued FIFO, so wait in submission order.
 		for (GenericJob task : tasks)
 			task.waitForCompletion();
 
