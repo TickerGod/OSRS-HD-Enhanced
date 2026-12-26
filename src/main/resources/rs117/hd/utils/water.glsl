@@ -339,9 +339,11 @@ void sampleUnderwater(inout vec3 outputColor, WaterType waterType, float depth, 
     float surfaceLevel = IN.position.y - depth; // e.g. -1600
 
     if (depth < midColorLevel) {
-        outputColor *= mix(vec3(1), waterType.depthColor, translateRange(0, midColorLevel, depth));
+        float shallowDepthBlend = smoothstep(0.0, midColorLevel, max(depth, 0.0));
+        outputColor *= mix(vec3(1), waterType.depthColor, shallowDepthBlend);
     } else if (depth < lowestColorLevel) {
-        outputColor *= mix(waterType.depthColor, vec3(0), translateRange(midColorLevel, lowestColorLevel, depth));
+        float deepDepthBlend = smoothstep(midColorLevel, lowestColorLevel, depth);
+        outputColor *= mix(waterType.depthColor, vec3(0), deepDepthBlend);
     } else {
         outputColor = vec3(0);
     }
@@ -352,7 +354,7 @@ void sampleUnderwater(inout vec3 outputColor, WaterType waterType, float depth, 
 
         vec2 causticsUv = worldUvs(scale);
 
-        float depthMultiplier = (IN.position.y - surfaceLevel - maxCausticsDepth) / -maxCausticsDepth;
+        float depthMultiplier = clamp(1.0 - depth / maxCausticsDepth, 0.0, 1.0);
         depthMultiplier *= depthMultiplier;
 
         causticsUv *= .75;

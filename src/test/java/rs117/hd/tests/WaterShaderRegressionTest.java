@@ -36,6 +36,21 @@ public class WaterShaderRegressionTest {
 	}
 
 	@Test
+	public void testUnderwaterDepthUsesSmoothTransitionsAndBoundedCaustics() throws IOException {
+		String shader;
+		try (InputStream input = getClass().getResourceAsStream("/rs117/hd/utils/water.glsl")) {
+			assertTrue("water shader resource must be present", input != null);
+			shader = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+		}
+
+		assertTrue(shader.contains("float shallowDepthBlend = smoothstep(0.0, midColorLevel, max(depth, 0.0));"));
+		assertTrue(shader.contains("float deepDepthBlend = smoothstep(midColorLevel, lowestColorLevel, depth);"));
+		assertTrue(shader.contains("float depthMultiplier = clamp(1.0 - depth / maxCausticsDepth, 0.0, 1.0);"));
+		assertFalse(shader.contains("translateRange(0, midColorLevel, depth)"));
+		assertFalse(shader.contains("translateRange(midColorLevel, lowestColorLevel, depth)"));
+	}
+
+	@Test
 	public void testFresnelUsesConfiguredWaterTypeOpacity() throws IOException {
 		String shader;
 		try (InputStream input = getClass().getResourceAsStream("/rs117/hd/utils/water.glsl")) {
